@@ -1,6 +1,7 @@
 from unittest import TestCase
 from unittest.mock import MagicMock
 
+import requests
 from steampy.confirmation import Confirmation, ConfirmationExecutor
 from steampy.exceptions import ConfirmationExpected
 
@@ -51,7 +52,7 @@ class TestAcceptMarketListingsUnit(TestCase):
         ]
         executor, session = make_executor(conf_list)
 
-        self.assertTrue(executor.accept_market_listings())
+        self.assertTrue(executor.accept_market_listing_confirmations())
 
         executor._fetch_confirmations_page.assert_called_once_with('conf')
         session.request.assert_called_once()
@@ -67,17 +68,31 @@ class TestAcceptMarketListingsUnit(TestCase):
     def test_no_type_3_sends_nothing(self):
         executor, session = make_executor([{'type': 2, 'id': '1', 'nonce': 'n1'}])
 
-        self.assertTrue(executor.accept_market_listings())
+        self.assertTrue(executor.accept_market_listing_confirmations())
         session.request.assert_not_called()
 
     def test_returns_false_when_success_false(self):
         executor, _ = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}], reply={'success': False})
 
-        self.assertFalse(executor.accept_market_listings())
+        self.assertFalse(executor.accept_market_listing_confirmations())
 
-    def test_check_confirmations_propagates_error(self):
+    def test_check_confirmation_auth_propagates_error(self):
         executor, _ = make_executor([])
         executor._fetch_confirmations_page.side_effect = ConfirmationExpected('bad')
 
         with self.assertRaises(ConfirmationExpected):
-            executor.check_confirmations()
+            executor.check_confirmation_auth()
+
+    def test_network_error_on_post_raises_after_one_call(self):
+        executor, session = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}])
+        session.request.side_effect = requests.ConnectionError('boom')
+
+        with self.assertRaises(ConfirmationExpected):
+            executor.accept_market_listing_confirmations()
+        self.assertEqual(session.request.call_count, 1)
+
+    def test_non_200_reply_raises(self):
+        executor, _ = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}], status_code=500)
+
+        with self.assertRaises(ConfirmationExpected):
+            executor.accept_market_listing_confirmations()

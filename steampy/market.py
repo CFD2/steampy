@@ -302,8 +302,8 @@ class SteamMarket:
 
     @login_required
     def accept_market_listing_confirmations(self) -> bool:
-        return self._confirmation_executor().accept_market_listings()
+        return self._confirmation_executor().accept_market_listing_confirmations()
 
     @login_required
-    def check_confirmations(self) -> None:
-        self._confirmation_executor().check_confirmations()
+    def check_confirmation_auth(self) -> None:
+        self._confirmation_executor().check_confirmation_auth()
