@@ -200,23 +200,13 @@ class SteamMarket:
         if not response_json.get('need_confirmation'):
             raise ApiException(f'Order creation failed: {response_json}')
 
-        if not self._steam_guard:
-            raise ApiException('Order requires mobile confirmation, but auth secrets are not provided')
-        if not self._steam_guard.get('identity_secret'):
-            raise ApiException('identity_secret is required for mobile confirmation')
-        if not self._steam_guard.get('steamid'):
-            raise ApiException('steam_id is required for mobile confirmation')
+        confirmation_executor = self._confirmation_executor()
 
         confirmation_data = response_json.get('confirmation', {})
         confirmation_id = confirmation_data.get('confirmation_id')
         if not confirmation_id:
             raise ApiException(f'Order requires confirmation but no confirmation_id returned: {response_json}')
 
-        confirmation_executor = ConfirmationExecutor(
-            self._steam_guard['identity_secret'],
-            self._steam_guard['steamid'],
-            self._session,
-        )
         time.sleep(random.uniform(1.0, 2.0))
         success = confirmation_executor.confirm_by_id(str(confirmation_id))
         if not success:

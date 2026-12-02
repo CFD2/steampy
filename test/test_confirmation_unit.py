@@ -1,5 +1,5 @@
 from unittest import TestCase
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 from steampy.confirmation import Confirmation, ConfirmationExecutor
@@ -54,7 +54,7 @@ class TestAcceptMarketListingsUnit(TestCase):
 
         self.assertTrue(executor.accept_market_listing_confirmations())
 
-        executor._fetch_confirmations_page.assert_called_once_with('conf')
+        executor._fetch_confirmations_page.assert_called_once_with('conf', attempts=1)
         session.request.assert_called_once()
         kwargs = session.request.call_args.kwargs
         self.assertEqual(kwargs['method'], 'POST')
@@ -87,9 +87,26 @@ class TestAcceptMarketListingsUnit(TestCase):
         executor, session = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}])
         session.request.side_effect = requests.ConnectionError('boom')
 
-        with self.assertRaises(ConfirmationExpected):
+        with patch('steampy.confirmation.time.sleep') as sleep, self.assertRaises(ConfirmationExpected):
             executor.accept_market_listing_confirmations()
         self.assertEqual(session.request.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_check_confirmation_auth_success_fetches_once(self):
+        executor, _ = make_executor([])
+
+        self.assertIsNone(executor.check_confirmation_auth())
+        executor._fetch_confirmations_page.assert_called_once_with('conf', attempts=1)
+
+    def test_check_confirmation_auth_network_error_raises_after_one_request(self):
+        session = MagicMock()
+        session.request.side_effect = requests.ConnectionError('boom')
+        executor = ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+
+        with patch('steampy.confirmation.time.sleep') as sleep, self.assertRaises(ConfirmationExpected):
+            executor.check_confirmation_auth()
+        self.assertEqual(session.request.call_count, 1)
+        sleep.assert_not_called()
 
     def test_non_200_reply_raises(self):
         executor, _ = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}], status_code=500)

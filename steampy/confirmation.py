@@ -59,15 +59,15 @@ class ConfirmationExecutor:
         self._session = session
         self._session.headers['User-Agent'] = DEFAULT_USER_AGENT
 
-    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
+    def _request(self, method: str, url: str, attempts: int = NETWORK_RETRIES, **kwargs) -> requests.Response:
         kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
         last_exc = None
-        for attempt in range(1, self.NETWORK_RETRIES + 1):
+        for attempt in range(1, attempts + 1):
             try:
                 return self._session.request(method=method.upper(), url=url, **kwargs)
             except requests.RequestException as exc:
                 last_exc = exc
-                if attempt == self.NETWORK_RETRIES:
+                if attempt == attempts:
                     break
                 wait_seconds = self.RETRY_BACKOFF_SECONDS * attempt
                 logger.warning(
@@ -75,7 +75,7 @@ class ConfirmationExecutor:
                     method.upper(),
                     url,
                     attempt,
-                    self.NETWORK_RETRIES,
+                    attempts,
                     exc,
                     wait_seconds,
                 )
@@ -132,12 +132,12 @@ class ConfirmationExecutor:
             raise last_error
         raise ConfirmationExpected('Unable to fetch mobile confirmations')
 
-    def _fetch_confirmations_page(self, tag: str) -> dict:
+    def _fetch_confirmations_page(self, tag: str, attempts: int = NETWORK_RETRIES) -> dict:
         params = self._create_confirmation_params(tag)
-        response = self._request('GET', f'{self.CONF_URL}/getlist', params=params)
+        response = self._request('GET', f'{self.CONF_URL}/getlist', attempts=attempts, params=params)
         if 'Steam Guard Mobile Authenticator is providing incorrect Steam Guard codes.' in response.text:
             raise InvalidCredentials('Invalid Steam Guard file')
-        response_json = self._json_or_raise(response, 'confirmations')
+        response_json = self._json_or_raise(response, 'confirmation list')
         if response_json.get('needauth'):
             raise ConfirmationExpected('Steam requires renewed mobile confirmation auth')
         if response_json.get('success') not in (None, 1, True):
@@ -145,13 +145,13 @@ class ConfirmationExecutor:
         return response_json
 
     @staticmethod
-    def _json_or_raise(response: requests.Response, what: str) -> dict:
+    def _json_or_raise(response: requests.Response, context: str) -> dict:
         if response.status_code != HTTPStatus.OK:
-            raise ConfirmationExpected(f'Failed to fetch {what}. HTTP {response.status_code}')
+            raise ConfirmationExpected(f'Request for {context} failed. HTTP {response.status_code}')
         try:
             return response.json()
         except ValueError as exc:
-            raise ConfirmationExpected(f'Reply for {what} is not valid JSON') from exc
+            raise ConfirmationExpected(f'Reply for {context} is not valid JSON') from exc
 
     def _fetch_confirmation_details_page(self, confirmation: Confirmation) -> str:
         tag = f'details{confirmation.data_confid}'
@@ -226,10 +226,10 @@ class ConfirmationExecutor:
         return full_offer_id.split('_')[1]
 
     def check_confirmation_auth(self) -> None:
-        self._fetch_confirmations_page(Tag.CONF.value)
+        self._fetch_confirmations_page(Tag.CONF.value, attempts=1)
 
     def accept_market_listing_confirmations(self) -> bool:
-        confirmations = self._fetch_confirmations_page(Tag.CONF.value).get('conf', [])
+        confirmations = self._fetch_confirmations_page(Tag.CONF.value, attempts=1).get('conf', [])
         listings = [conf for conf in confirmations if str(conf.get('type')) == MARKET_LISTING_CONFIRMATION_TYPE]
         if not listings:
             logger.info('No market listing confirmations to accept')
@@ -243,18 +243,11 @@ class ConfirmationExecutor:
             data.append(('cid[]', conf['id']))
             data.append(('ck[]', conf['nonce']))
         headers = {'X-Requested-With': 'XMLHttpRequest'}
-        # Sent once, with no retry: a POST that timed out may still have been applied.
-        try:
-            response = self._session.request(
-                method='POST',
-                url=f'{self.CONF_URL}/multiajaxop',
-                data=data,
-                headers=headers,
-                timeout=self.REQUEST_TIMEOUT_SECONDS,
-            )
-        except requests.RequestException as exc:
-            raise ConfirmationExpected(f'Network error while accepting confirmations: {exc}') from exc
-        return bool(self._json_or_raise(response, 'accept reply').get('success'))
+        # One attempt only: a POST that timed out may still have been applied, so the caller decides on any retry.
+        response = self._request(
+            'POST', f'{self.CONF_URL}/multiajaxop', attempts=1, data=data, headers=headers
+        )
+        return bool(self._json_or_raise(response, 'multiajaxop').get('success'))
 
     def confirm_by_id(self, confirmation_id: str) -> bool:
         confirmations = self._get_confirmations()
