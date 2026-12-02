@@ -148,7 +148,7 @@ class SteamMarket:
         return {'buy_orders': buy_orders, 'listings': listings, 'listings_to_confirm': listings_to_confirm}
 
     @login_required
-    def create_sell_order(self, assetid: str, game: GameOptions, money_to_receive: str) -> dict:
+    def create_sell_order(self, assetid: str, game: GameOptions, money_to_receive: str, confirm: bool = True) -> dict:
         if not self._steam_guard or not self._steam_guard.get('steamid'):
             raise ApiException('steam_id is required for creating sell orders')
 
@@ -165,8 +165,13 @@ class SteamMarket:
         response = self._request('POST', f'{SteamUrl.COMMUNITY_URL}/market/sellitem/', data=data, headers=headers)
         response_json = self._json_or_raise(response, 'create_sell_order')
         has_pending_confirmation = 'pending confirmation' in response_json.get('message', '').lower()
-        if response_json.get('needs_mobile_confirmation') or (not response_json.get('success') and has_pending_confirmation):
+        needs_confirmation = response_json.get('needs_mobile_confirmation') or (
+            not response_json.get('success') and has_pending_confirmation
+        )
+        if needs_confirmation and confirm:
             return self._confirm_sell_listing(assetid, game)
+        if needs_confirmation:
+            response_json['success'] = True  # the listing waits for confirmation, so the call succeeded
 
         return response_json
 
@@ -200,23 +205,13 @@ class SteamMarket:
         if not response_json.get('need_confirmation'):
             raise ApiException(f'Order creation failed: {response_json}')
 
-        if not self._steam_guard:
-            raise ApiException('Order requires mobile confirmation, but auth secrets are not provided')
-        if not self._steam_guard.get('identity_secret'):
-            raise ApiException('identity_secret is required for mobile confirmation')
-        if not self._steam_guard.get('steamid'):
-            raise ApiException('steam_id is required for mobile confirmation')
+        confirmation_executor = self._confirmation_executor()
 
         confirmation_data = response_json.get('confirmation', {})
         confirmation_id = confirmation_data.get('confirmation_id')
         if not confirmation_id:
             raise ApiException(f'Order requires confirmation but no confirmation_id returned: {response_json}')
 
-        confirmation_executor = ConfirmationExecutor(
-            self._steam_guard['identity_secret'],
-            self._steam_guard['steamid'],
-            self._session,
-        )
         time.sleep(random.uniform(1.0, 2.0))
         success = confirmation_executor.confirm_by_id(str(confirmation_id))
         if not success:
@@ -287,15 +282,23 @@ class SteamMarket:
 
         return response_json
 
-    def _confirm_sell_listing(self, asset_id: str, game: GameOptions) -> dict:
+    def _confirmation_executor(self) -> ConfirmationExecutor:
         if not self._steam_guard:
-            raise ApiException('Auth secrets are required for sell listing confirmation')
+            raise ApiException('Auth secrets are required for mobile confirmations')
         if not self._steam_guard.get('identity_secret'):
-            raise ApiException('identity_secret is required for sell listing confirmation')
+            raise ApiException('identity_secret is required for mobile confirmations')
         if not self._steam_guard.get('steamid'):
-            raise ApiException('steam_id is required for sell listing confirmation')
+            raise ApiException('steam_id is required for mobile confirmations')
 
-        con_executor = ConfirmationExecutor(
-            self._steam_guard['identity_secret'], self._steam_guard['steamid'], self._session
-        )
-        return con_executor.confirm_sell_listing(asset_id, game.app_id, game.context_id)
+        return ConfirmationExecutor(self._steam_guard['identity_secret'], self._steam_guard['steamid'], self._session)
+
+    def _confirm_sell_listing(self, asset_id: str, game: GameOptions) -> dict:
+        return self._confirmation_executor().confirm_sell_listing(asset_id, game.app_id, game.context_id)
+
+    @login_required
+    def accept_market_listing_confirmations(self) -> bool:
+        return self._confirmation_executor().accept_market_listing_confirmations()
+
+    @login_required
+    def check_confirmation_auth(self) -> None:
+        self._confirmation_executor().check_confirmation_auth()
