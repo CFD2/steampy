@@ -585,19 +585,19 @@ with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_S
  
 ⚠️ `money_to_receive` has to be in cents, so "100.00" should be passed has "10000"
 
-By default, the method also accepts the mobile confirmation for the listing, which needs `identity_secret` and the Steam ID in the auth secrets. If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. When the listing waits for a mobile confirmation, the reply has `success` set to `True`. It does not accept the mobile confirmation.
+By default, the method also accepts the mobile confirmation for the listing, which needs `identity_secret` and the Steam ID in the auth secrets. If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. When the listing waits for a mobile confirmation, the reply has `success` set to `True`.
 
 **accept_market_listing_confirmations() -> bool**
 
 Using `SteamClient.login` method is required before usage
 
-Sends one `getlist` request, then one `multiajaxop` request that accepts every pending Market listing confirmation (type 3 only, never trades). Returns whether Steam reported success. If there are no pending confirmations, the method sends nothing more and returns `True`.
+Sends one `getlist` request, then one `multiajaxop` request that accepts every pending Market listing confirmation (type 3 only, never trades). Returns whether Steam reported success. If there are no pending Market listing confirmations, the method sends nothing more and returns `True`. It needs `identity_secret` and the Steam ID in the auth secrets.
 
 **check_confirmation_auth() -> None**
 
 Using `SteamClient.login` method is required before usage
 
-Sends one `getlist` request. Raises an exception when the request fails, for example with a wrong identity secret or a clock that is out of sync.
+Sends one `getlist` request. Raises an exception when the request fails, for example with a wrong identity secret or a clock that is out of sync. It needs `identity_secret` and the Steam ID in the auth secrets.
 
 **create_buy_order(market_name: str, price_single_item: str, quantity: int, game: GameOptions, currency: Currency = Currency.USD) -> dict**
 
