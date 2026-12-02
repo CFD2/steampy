@@ -17,6 +17,8 @@ from steampy.models import DEFAULT_USER_AGENT
 
 logger = logging.getLogger(__name__)
 
+MARKET_LISTING_CONFIRMATION_TYPE = '3'
+
 
 class Confirmation:
     def __init__(
@@ -160,7 +162,7 @@ class ConfirmationExecutor:
             return {}
         return json.loads(match.group('item_info'))
 
-    def _create_confirmation_params(self, tag_string: str) -> dict:
+    def _create_confirmation_params(self, tag_string: str, mode: str = 'android') -> dict:
         timestamp = int(time.time())
         confirmation_key = guard.generate_confirmation_key(self._identity_secret, tag_string, timestamp)
         android_id = guard.generate_device_id(self._my_steam_id)
@@ -169,7 +171,7 @@ class ConfirmationExecutor:
             'a': self._my_steam_id,
             'k': confirmation_key,
             't': timestamp,
-            'm': 'android',
+            'm': mode,
             'tag': tag_string,
         }
 
@@ -218,6 +220,30 @@ class ConfirmationExecutor:
 
         full_offer_id = tradeoffers[0]['id']
         return full_offer_id.split('_')[1]
+
+    def check_confirmations(self) -> None:
+        self._fetch_confirmations_page(Tag.CONF.value)
+
+    def accept_market_listings(self) -> bool:
+        confirmations = self._fetch_confirmations_page(Tag.CONF.value).get('conf', [])
+        listings = [conf for conf in confirmations if str(conf.get('type')) == MARKET_LISTING_CONFIRMATION_TYPE]
+        if not listings:
+            logger.info('No market listing confirmations to accept')
+            return True
+
+        data = list(self._create_confirmation_params(Tag.CONF.value, mode='react').items())
+        data.append(('op', Tag.ALLOW.value))
+        for conf in listings:
+            data.append(('cid[]', conf['id']))
+            data.append(('ck[]', conf['nonce']))
+        headers = {'X-Requested-With': 'XMLHttpRequest'}
+        response = self._request('POST', f'{self.CONF_URL}/multiajaxop', data=data, headers=headers)
+        if response.status_code != HTTPStatus.OK:
+            raise ConfirmationExpected(f'Failed to accept confirmations. HTTP {response.status_code}')
+        try:
+            return bool(response.json().get('success'))
+        except ValueError as exc:
+            raise ConfirmationExpected('Accept reply is not valid JSON') from exc
 
     def confirm_by_id(self, confirmation_id: str) -> bool:
         confirmations = self._get_confirmations()

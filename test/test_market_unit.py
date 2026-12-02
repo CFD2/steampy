@@ -284,3 +284,18 @@ class TestSteamMarketUnit(TestCase):
 
         self.assertIn('There was a problem with your order', str(context.exception))
         self.assertEqual(market._request.call_count, 1)
+
+    def test_create_sell_order_without_confirm_returns_reply_and_skips_confirmation(self):
+        market = SteamMarket(MagicMock())
+        market.was_login_executed = True
+        market._session_id = 'sid'
+        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        reply = {'success': True, 'needs_mobile_confirmation': True}
+        market._request = MagicMock(return_value=DummyResponse(json_data=reply))
+        market._confirm_sell_listing = MagicMock()
+
+        result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
+
+        self.assertEqual(result, reply)
+        self.assertEqual(market._request.call_count, 1)
+        market._confirm_sell_listing.assert_not_called()
