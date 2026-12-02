@@ -299,3 +299,30 @@ class TestSteamMarketUnit(TestCase):
         self.assertEqual(result, reply)
         self.assertEqual(market._request.call_count, 1)
         market._confirm_sell_listing.assert_not_called()
+
+    def test_create_sell_order_without_confirm_treats_pending_confirmation_as_success(self):
+        market = SteamMarket(MagicMock())
+        market.was_login_executed = True
+        market._session_id = 'sid'
+        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        reply = {'success': False, 'message': 'The listing is pending confirmation'}
+        market._request = MagicMock(return_value=DummyResponse(json_data=reply))
+        market._confirm_sell_listing = MagicMock()
+
+        result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
+
+        self.assertIs(result['success'], True)
+        self.assertEqual(market._request.call_count, 1)
+        market._confirm_sell_listing.assert_not_called()
+
+    def test_create_sell_order_without_confirm_keeps_plain_failure(self):
+        market = SteamMarket(MagicMock())
+        market.was_login_executed = True
+        market._session_id = 'sid'
+        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        reply = {'success': False, 'message': 'Some other error'}
+        market._request = MagicMock(return_value=DummyResponse(json_data=reply))
+
+        result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
+
+        self.assertIs(result['success'], False)

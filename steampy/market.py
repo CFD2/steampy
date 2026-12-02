@@ -165,8 +165,13 @@ class SteamMarket:
         response = self._request('POST', f'{SteamUrl.COMMUNITY_URL}/market/sellitem/', data=data, headers=headers)
         response_json = self._json_or_raise(response, 'create_sell_order')
         has_pending_confirmation = 'pending confirmation' in response_json.get('message', '').lower()
-        if confirm and (response_json.get('needs_mobile_confirmation') or (not response_json.get('success') and has_pending_confirmation)):
+        needs_confirmation = response_json.get('needs_mobile_confirmation') or (
+            not response_json.get('success') and has_pending_confirmation
+        )
+        if needs_confirmation and confirm:
             return self._confirm_sell_listing(assetid, game)
+        if needs_confirmation:
+            response_json['success'] = True  # the listing waits for confirmation, so the call succeeded
 
         return response_json
 

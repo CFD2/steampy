@@ -585,7 +585,7 @@ with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_S
  
 ⚠️ `money_to_receive` has to be in cents, so "100.00" should be passed has "10000"
 
-By default, the method also accepts the mobile confirmation for the listing, which needs `identity_secret` and the Steam ID in the auth secrets. If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. It does not accept the mobile confirmation.
+By default, the method also accepts the mobile confirmation for the listing, which needs `identity_secret` and the Steam ID in the auth secrets. If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. When the listing waits for a mobile confirmation, the reply has `success` set to `True`. It does not accept the mobile confirmation.
 
 **accept_market_listing_confirmations() -> bool**
 
