@@ -585,7 +585,7 @@ with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_S
  
 ⚠️ `money_to_receive` has to be in cents, so "100.00" should be passed has "10000"
 
-If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. It does not accept the mobile confirmation.
+By default, the method also accepts the mobile confirmation for the listing, which needs `identity_secret` and the Steam ID in the auth secrets. If `confirm` is `False`, the method sends only the `sellitem` request and returns Steam's reply. It does not accept the mobile confirmation.
 
 **accept_market_listing_confirmations() -> bool**
 
@@ -597,7 +597,7 @@ Sends one `getlist` request, then one `multiajaxop` request that accepts every p
 
 Using `SteamClient.login` method is required before usage
 
-Sends one `getlist` request. Raises an exception when the request fails, for example with a wrong identity secret or clock.
+Sends one `getlist` request. Raises an exception when the request fails, for example with a wrong identity secret or a clock that is out of sync.
 
 **create_buy_order(market_name: str, price_single_item: str, quantity: int, game: GameOptions, currency: Currency = Currency.USD) -> dict**
 

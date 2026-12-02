@@ -108,6 +108,15 @@ class TestAcceptMarketListingsUnit(TestCase):
         self.assertEqual(session.request.call_count, 1)
         sleep.assert_not_called()
 
+    def test_fetch_confirmations_page_default_makes_three_attempts(self):
+        session = MagicMock()
+        session.request.side_effect = requests.ConnectionError('boom')
+        executor = ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+
+        with patch('steampy.confirmation.time.sleep'), self.assertRaises(ConfirmationExpected):
+            executor._fetch_confirmations_page('conf')
+        self.assertEqual(session.request.call_count, 3)
+
     def test_non_200_reply_raises(self):
         executor, _ = make_executor([{'type': 3, 'id': '2', 'nonce': 'n2'}], status_code=500)
 

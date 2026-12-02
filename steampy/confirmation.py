@@ -244,9 +244,7 @@ class ConfirmationExecutor:
             data.append(('ck[]', conf['nonce']))
         headers = {'X-Requested-With': 'XMLHttpRequest'}
         # One attempt only: a POST that timed out may still have been applied, so the caller decides on any retry.
-        response = self._request(
-            'POST', f'{self.CONF_URL}/multiajaxop', attempts=1, data=data, headers=headers
-        )
+        response = self._request('POST', f'{self.CONF_URL}/multiajaxop', attempts=1, data=data, headers=headers)
         return bool(self._json_or_raise(response, 'multiajaxop').get('success'))
 
     def confirm_by_id(self, confirmation_id: str) -> bool:
