@@ -5,6 +5,7 @@ import time
 import urllib.parse
 from decimal import Decimal
 from http import HTTPStatus
+from typing import Union
 
 from requests import Response, Session
 from requests.exceptions import RequestException
@@ -97,7 +98,7 @@ class SteamMarket:
 
     @login_required
     def get_my_buy_orders(self) -> list:
-        rows = self._query_my_market_rows('QueryMyBuyOrders', True, 'rgBuyOrders')
+        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_arg=True, rows_key='rgBuyOrders')
         orders = []
         for row in rows:
             order = row.get('order') if isinstance(row, dict) else None
@@ -115,29 +116,22 @@ class SteamMarket:
         return self._query_my_listings('pendingconfirmation')
 
     def _query_my_listings(self, category: str) -> list:
-        rows = self._query_my_market_rows(
-            'QueryMyListings', {'bGetAllData': True, 'category': category}, 'rgListings'
-        )
+        qp_arg = {'bGetAllData': True, 'category': category}
+        rows = self._query_my_market_rows('QueryMyListings', qp_arg=qp_arg, rows_key='rgListings')
         listings = []
         for row in rows:
             listing = row.get('listing') if isinstance(row, dict) else None
             asset = listing.get('asset') if isinstance(listing, dict) else None
             description = row.get('description') if isinstance(row, dict) else None
             if not isinstance(asset, dict):
-                raise ApiException(
-                    'QueryMyListings row has no listing dict with an asset dict'
-                )
-            if not isinstance(description, dict) or not isinstance(
-                description.get('market_hash_name'), str
-            ):
-                raise ApiException(
-                    'QueryMyListings row has no market_hash_name string in description'
-                )
+                raise ApiException('QueryMyListings row has no listing dict with an asset dict')
+            if not isinstance(description, dict) or not isinstance(description.get('market_hash_name'), str):
+                raise ApiException('QueryMyListings row has no market_hash_name string in description')
             asset['market_hash_name'] = description['market_hash_name']
             listings.append(listing)
         return listings
 
-    def _query_my_market_rows(self, action: str, qp_arg, rows_key: str) -> list:
+    def _query_my_market_rows(self, action: str, qp_arg: Union[bool, dict], rows_key: str) -> list:
         url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
         headers = {'x-valve-request-type': 'queryAction'}
         rows = []
@@ -146,13 +140,9 @@ class SteamMarket:
         while True:
             qp = json.dumps([start, count, qp_arg], separators=(',', ':'))
             params = {'q': action, 'qp': qp}
-            response = self._request(
-                'GET', url, params=params, headers=headers, allow_redirects=False
-            )
+            response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
             if 300 <= response.status_code < 400:
-                raise ApiException(
-                    f'{action} failed: logged out (HTTP code {response.status_code})'
-                )
+                raise ApiException(f'{action} failed: logged out (HTTP code {response.status_code})')
             if response.status_code != HTTPStatus.OK:
                 raise ApiException(f'{action} failed: HTTP code {response.status_code}')
             try:
@@ -170,9 +160,7 @@ class SteamMarket:
                 raise ApiException(f'{action} reply has no {rows_key} list')
             page_rows = data[rows_key]
             if not page_rows and data['bMore']:
-                raise ApiException(
-                    f'{action} returned a page without rows while bMore is true'
-                )
+                raise ApiException(f'{action} returned a page without rows while bMore is true')
             rows.extend(page_rows)
             if not data['bMore']:
                 break
