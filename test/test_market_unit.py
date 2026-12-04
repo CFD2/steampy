@@ -316,6 +316,7 @@ class TestSteamMarketUnit(TestCase):
     def test_get_my_buy_orders_raises_for_invalid_order_rows(self):
         row = make_order_row()
         cases = [
+            ('row not dict', 'x'),
             ('no order', {key: value for key, value in row.items() if key != 'order'}),
             ('order not dict', {**row, 'order': 'x'}),
         ]
@@ -328,6 +329,7 @@ class TestSteamMarketUnit(TestCase):
     def test_market_query_raises_for_invalid_listing_rows(self):
         row = make_listing_row()
         cases = [
+            ('row not dict', 'x'),
             ('no listing', {key: value for key, value in row.items() if key != 'listing'}),
             ('listing not dict', {**row, 'listing': 'x'}),
             ('no asset', {**row, 'listing': {key: value for key, value in row['listing'].items() if key != 'asset'}}),

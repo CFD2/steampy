@@ -120,13 +120,15 @@ class SteamMarket:
         rows = self._query_my_market_rows('QueryMyListings', qp_options=qp_options, rows_key='rgListings')
         listings = []
         for row in rows:
-            if not isinstance(row, dict):
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get('listing'), dict)
+                or not isinstance(row['listing'].get('asset'), dict)
+            ):
                 raise ApiException('QueryMyListings row has no listing dict with an asset dict')
-            listing = row.get('listing')
-            asset = listing.get('asset') if isinstance(listing, dict) else None
+            listing = row['listing']
+            asset = listing['asset']
             description = row.get('description')
-            if not isinstance(asset, dict):
-                raise ApiException('QueryMyListings row has no listing dict with an asset dict')
             if not isinstance(description, dict) or not isinstance(description.get('market_hash_name'), str):
                 raise ApiException('QueryMyListings row has no market_hash_name string in description')
             asset['market_hash_name'] = description['market_hash_name']
