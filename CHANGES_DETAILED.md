@@ -258,7 +258,7 @@ Steam replaced its Market pages on November 23, 2026. Wallet and listing data le
 
 ## 13) Steam Market query actions (December 2026)
 
-Steam's listings endpoint `/market/mylistings` sends HTTP 404 since December 3, 2026. Steam's new Market pages read the buy orders and listings with query actions on `/market/actions`.
+Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 3, 2026. Steam's new Market pages read the buy orders and listings with query actions on `/market/actions`.
 
 ### `steampy/market.py`
 - **Breaking:** removed `get_my_market_listings(...)`. The entry in section 12 on `/market/mylistings` no longer applies.
