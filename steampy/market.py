@@ -5,6 +5,7 @@ import time
 import urllib.parse
 from decimal import Decimal
 from http import HTTPStatus
+from typing import Union
 
 from requests import Response, Session
 from requests.exceptions import RequestException
@@ -96,56 +97,80 @@ class SteamMarket:
         return self._json_or_raise(response, 'fetch_price_history')
 
     @login_required
-    def get_my_market_listings(self, language: str = 'english') -> dict:
-        url = f'{SteamUrl.COMMUNITY_URL}/market/mylistings'
-        buy_orders = []
+    def get_my_buy_orders(self) -> list:
+        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_options=True, rows_key='rgBuyOrders')
+        orders = []
+        for row in rows:
+            order = row.get('order') if isinstance(row, dict) else None
+            if not isinstance(order, dict):
+                raise ApiException('QueryMyBuyOrders row has no order dict')
+            orders.append(order)
+        return orders
+
+    @login_required
+    def get_my_active_listings(self) -> list:
+        return self._query_my_listings('active')
+
+    @login_required
+    def get_my_pending_listings(self) -> list:
+        return self._query_my_listings('pendingconfirmation')
+
+    def _query_my_listings(self, category: str) -> list:
+        qp_options = {'bGetAllData': True, 'category': category}
+        rows = self._query_my_market_rows('QueryMyListings', qp_options=qp_options, rows_key='rgListings')
         listings = []
-        listings_to_confirm = []
-        total_count = 0
-        first_reply = True
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get('listing'), dict)
+                or not isinstance(row['listing'].get('asset'), dict)
+            ):
+                raise ApiException('QueryMyListings row has no listing dict with an asset dict')
+            listing = row['listing']
+            asset = listing['asset']
+            description = row.get('description')
+            if not isinstance(description, dict) or not isinstance(description.get('market_hash_name'), str):
+                raise ApiException('QueryMyListings row has no market_hash_name string in description')
+            asset['market_hash_name'] = description['market_hash_name']
+            listings.append(listing)
+        return listings
 
+    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict], rows_key: str) -> list:
+        url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
+        headers = {'x-valve-request-type': 'queryAction'}
+        rows = []
+        start = 0
+        count = 50
         while True:
-            params = {'start': len(listings), 'count': 100, 'norender': 1, 'l': language}
-            response = self._request('GET', url, params=params)
+            qp = json.dumps([start, count, qp_options], separators=(',', ':'))
+            params = {'q': action, 'qp': qp}
+            response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
+            if 300 <= response.status_code < 400:
+                raise ApiException(f'{action} failed: logged out (HTTP code {response.status_code})')
             if response.status_code != HTTPStatus.OK:
-                raise ApiException(f'There was a problem getting the listings. HTTP code: {response.status_code}')
-
-            payload = self._json_or_raise(response, 'get_my_market_listings')
-            if not isinstance(payload, dict):
-                raise ApiException(f'Unexpected listings response: {type(payload).__name__}')
-            if payload.get('success') is not True:
-                raise ApiException(
-                    f'There was a problem getting the listings. success: {payload.get("success")}, '
-                    f'message: {str(payload.get("message"))[:200]}'
-                )
-            for field in ('buy_orders', 'listings', 'listings_to_confirm'):
-                if not isinstance(payload.get(field), list):
-                    raise ApiException(
-                        f'Unexpected {field} in listings response: {type(payload.get(field)).__name__}'
-                    )
-            if not isinstance(payload.get('total_count'), int):
-                raise ApiException(
-                    f'Unexpected total_count in listings response: '
-                    f'{type(payload.get("total_count")).__name__}'
-                )
-
-            if first_reply:
-                first_reply = False
-                total_count = payload['total_count']
-                listings_to_confirm = payload['listings_to_confirm']
-                buy_orders = [
-                    {key: value for key, value in order.items() if key != 'description'}
-                    for order in payload['buy_orders']
-                ]
-
-            page_listings = payload['listings']
-            listings.extend(page_listings)
-            if len(listings) >= total_count:
+                raise ApiException(f'{action} failed: HTTP code {response.status_code}')
+            try:
+                body = response.json()
+            except ValueError:
+                raise ApiException(f'{action} reply is not JSON') from None
+            if not isinstance(body, dict) or not isinstance(body.get('data'), dict):
+                raise ApiException(f'{action} reply has no data dict')
+            data = body['data']
+            if data.get('eResult') != 1:
+                raise ApiException(f'{action} failed: eResult is not 1')
+            if not isinstance(data.get('bMore'), bool):
+                raise ApiException(f'{action} reply has no bool bMore')
+            if not isinstance(data.get(rows_key), list):
+                raise ApiException(f'{action} reply has no {rows_key} list')
+            page_rows = data[rows_key]
+            if not page_rows and data['bMore']:
+                raise ApiException(f'{action} returned a page without rows while bMore is true')
+            rows.extend(page_rows)
+            if not data['bMore']:
                 break
-            if not page_listings:
-                raise ApiException('Steam returned a page without listings before all listings were read')
-
-        return {'buy_orders': buy_orders, 'listings': listings, 'listings_to_confirm': listings_to_confirm}
+            start += count
+            count = 25
+        return rows
 
     @login_required
     def create_sell_order(self, assetid: str, game: GameOptions, money_to_receive: str, confirm: bool = True) -> dict:

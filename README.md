@@ -541,29 +541,32 @@ with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_S
 
 Each entry in `response['prices']` is a list, with first entry being date, second entry price, and third entry a volume.
 
-**get_my_market_listings(language: str = 'english') -> dict**
+**get_my_buy_orders() -> list**
+
+**get_my_active_listings() -> list**
+
+**get_my_pending_listings() -> list**
 
 Using `SteamClient.login` method is required before usage
 
-Returns market listings posted by the user. Passes `language` on to Steam.
+`get_my_buy_orders` returns every open buy order, for all games. Each row uses Steam's field names: `buy_orderid` (text), `appid` (number), `hash_name` (text), `price` (number, in cents), `quantity` (text, the original size), `quantity_remaining` (text), `wallet_currency` (number), and `time_created` (number).
 
-The result is a dict with three lists. Every entry uses Steam's own field names.
+`get_my_active_listings` returns the listings that are for sale. Each row has `listingid` (text), `price` and `fee` (text, in cents: `price` is what the seller receives, and the buyer pays both), and `asset`, the item, with `appid`, `contextid`, `id` (text), and `market_hash_name`, plus Steam's other listing fields. Steam's reply has the name only in the item description, so the method copies it into `asset.market_hash_name`.
 
-- `buy_orders`: every open buy order, for all games. Each entry has `buy_orderid`, `appid`, `hash_name`, `price` (text, in cents), `quantity` (text, the original size), `quantity_remaining` (text), and `wallet_currency`.
-- `listings`: active listings. Each entry has `listingid`, `price` and `fee` (numbers, in cents: `price` is what the seller receives, and the buyer pays both), and `asset` (the item, with `appid`, `contextid`, `id`, and `market_hash_name`).
-- `listings_to_confirm`: listings that wait for a mobile confirmation, with the same fields.
+`get_my_pending_listings` returns the listings that wait for a mobile confirmation, with the same fields. None of the methods returns listings on hold.
 
-Listings on hold aren't returned. Sends one request, and one more for each further 100 active listings.
+Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
 
-Raises `ApiException` when Steam's reply is an error or a logged-out page, so a failed request never looks like an account without orders.
+Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, and on a page without rows while Steam reports more rows. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
 
 ```python
 from steampy.client import SteamClient
 
 with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_SHARED_SECRET') as client:
-    listings = client.market.get_my_market_listings()
-    for order in listings['buy_orders']:
+    for order in client.market.get_my_buy_orders():
         print(order['hash_name'], order['price'], order['quantity_remaining'])
+    for listing in client.market.get_my_active_listings():
+        print(listing['asset']['market_hash_name'], listing['price'])
 ```
 
 
