@@ -269,5 +269,5 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 - Buy order rows keep the old fields, but `price` is now a number, not text. Listing `price` and `fee` are now text, not numbers.
 
 ### Tests
-- The unit tests of `get_my_market_listings` in `test/test_market_unit.py` are replaced by tests of the three methods, with made-up replies in Steam's format.
-- The live tests in `test/test_market.py` call the new methods.
+- Replaced the unit tests of `get_my_market_listings` in `test/test_market_unit.py` with tests of the three methods, with made-up replies in Steam's format.
+- Changed the live tests in `test/test_market.py` to call the new methods.

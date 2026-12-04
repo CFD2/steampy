@@ -551,11 +551,11 @@ Using `SteamClient.login` method is required before usage
 
 `get_my_buy_orders` returns every open buy order, for all games. Each row uses Steam's field names: `buy_orderid` (text), `appid` (number), `hash_name` (text), `price` (number, in cents), `quantity` (text, the original size), `quantity_remaining` (text), `wallet_currency` (number), and `time_created` (number).
 
-`get_my_active_listings` returns the listings that are for sale. Each row has `listingid` (text), `price` and `fee` (text, in cents: `price` is what the seller receives, and the buyer pays both), and `asset` (the item, with `appid`, `contextid`, `id` (text), and `market_hash_name`), plus Steam's other listing fields. Steam's reply has the name only in the item description, so the method copies it into `asset.market_hash_name`.
+`get_my_active_listings` returns the listings that are for sale. Each row has `listingid` (text), `price` and `fee` (text, in cents: `price` is what the seller receives, and the buyer pays both), and `asset`, the item, with `appid`, `contextid`, `id` (text), and `market_hash_name`, plus Steam's other listing fields. Steam's reply has the name only in the item description, so the method copies it into `asset.market_hash_name`.
 
 `get_my_pending_listings` returns the listings that wait for a mobile confirmation, with the same fields. None of the methods returns listings on hold.
 
-Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows. So up to 50 rows take one request, and each further 25 rows take one more.
+Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
 
 Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, and on a page without rows while Steam reports more rows. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
 
