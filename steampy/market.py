@@ -98,7 +98,7 @@ class SteamMarket:
 
     @login_required
     def get_my_buy_orders(self) -> list:
-        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_arg=True, rows_key='rgBuyOrders')
+        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_options=True, rows_key='rgBuyOrders')
         orders = []
         for row in rows:
             order = row.get('order') if isinstance(row, dict) else None
@@ -116,13 +116,15 @@ class SteamMarket:
         return self._query_my_listings('pendingconfirmation')
 
     def _query_my_listings(self, category: str) -> list:
-        qp_arg = {'bGetAllData': True, 'category': category}
-        rows = self._query_my_market_rows('QueryMyListings', qp_arg=qp_arg, rows_key='rgListings')
+        qp_options = {'bGetAllData': True, 'category': category}
+        rows = self._query_my_market_rows('QueryMyListings', qp_options=qp_options, rows_key='rgListings')
         listings = []
         for row in rows:
-            listing = row.get('listing') if isinstance(row, dict) else None
+            if not isinstance(row, dict):
+                raise ApiException('QueryMyListings row has no listing dict with an asset dict')
+            listing = row.get('listing')
             asset = listing.get('asset') if isinstance(listing, dict) else None
-            description = row.get('description') if isinstance(row, dict) else None
+            description = row.get('description')
             if not isinstance(asset, dict):
                 raise ApiException('QueryMyListings row has no listing dict with an asset dict')
             if not isinstance(description, dict) or not isinstance(description.get('market_hash_name'), str):
@@ -131,14 +133,14 @@ class SteamMarket:
             listings.append(listing)
         return listings
 
-    def _query_my_market_rows(self, action: str, qp_arg: Union[bool, dict], rows_key: str) -> list:
+    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict], rows_key: str) -> list:
         url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
         headers = {'x-valve-request-type': 'queryAction'}
         rows = []
         start = 0
         count = 50
         while True:
-            qp = json.dumps([start, count, qp_arg], separators=(',', ':'))
+            qp = json.dumps([start, count, qp_options], separators=(',', ':'))
             params = {'q': action, 'qp': qp}
             response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
             if 300 <= response.status_code < 400:

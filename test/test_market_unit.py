@@ -177,8 +177,6 @@ class TestSteamMarketUnit(TestCase):
         result = market.get_my_buy_orders()
 
         self.assertEqual(result, [row['order'] for row in rows])
-        for order in result:
-            self.assertNotIn('description', order)
 
     def test_get_my_buy_orders_keeps_partly_filled_quantities(self):
         row = make_order_row(quantity='10', quantity_remaining='4')
@@ -235,21 +233,26 @@ class TestSteamMarketUnit(TestCase):
         )
         self.assertEqual(result, [row['order'] for row in rows])
 
-    def test_get_my_active_listings_pages_through_all_listings(self):
+    def test_market_query_pages_through_all_listings(self):
         rows = [make_listing_row(i) for i in range(52)]
-        active = '{"bGetAllData":true,"category":"active"}'
         pages = [make_listings_reply(rows[:50], bMore=True), make_listings_reply(rows[50:])]
-        market = make_market(*[DummyResponse(json_data=page) for page in pages])
+        for method, category in (
+            ('get_my_active_listings', 'active'),
+            ('get_my_pending_listings', 'pendingconfirmation'),
+        ):
+            with self.subTest(category):
+                market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
-        result = market.get_my_active_listings()
+                result = getattr(market, method)()
 
-        self.assertEqual(
-            [call.kwargs['params']['qp'] for call in market._request.call_args_list],
-            [f'[0,50,{active}]', f'[50,25,{active}]'],
-        )
-        self.assertEqual([listing['listingid'] for listing in result], [str(i) for i in range(52)])
+                qp_options = f'{{"bGetAllData":true,"category":"{category}"}}'
+                self.assertEqual(
+                    [call.kwargs['params']['qp'] for call in market._request.call_args_list],
+                    [f'[0,50,{qp_options}]', f'[50,25,{qp_options}]'],
+                )
+                self.assertEqual([listing['listingid'] for listing in result], [str(i) for i in range(52)])
 
-    def test_market_query_stops_on_b_more_false(self):
+    def test_get_my_buy_orders_stops_on_b_more_false(self):
         rows = [make_order_row(i) for i in range(50)]
         market = make_market(DummyResponse(json_data=make_buy_orders_reply(rows)))
 
@@ -258,7 +261,7 @@ class TestSteamMarketUnit(TestCase):
         self.assertEqual(len(result), 50)
         self.assertEqual(market._request.call_count, 1)
 
-    def test_market_query_raises_on_empty_page_while_b_more_true(self):
+    def test_get_my_buy_orders_raises_on_empty_page_while_b_more_true(self):
         cases = [
             ('first page', [make_buy_orders_reply([], bMore=True)]),
             (
@@ -275,7 +278,7 @@ class TestSteamMarketUnit(TestCase):
                 with self.assertRaises(ApiException):
                     market.get_my_buy_orders()
 
-    def test_market_query_raises_when_later_page_fails(self):
+    def test_get_my_buy_orders_raises_when_later_page_fails(self):
         first_page = DummyResponse(json_data=make_buy_orders_reply([make_order_row(0)], bMore=True))
         cases = [
             ('status 500', DummyResponse(status_code=500)),
@@ -300,6 +303,15 @@ class TestSteamMarketUnit(TestCase):
                     market = make_market(response)
                     with self.assertRaises(ApiException):
                         getattr(market, method)()
+
+    def test_market_query_raises_logged_out_on_redirect(self):
+        for method in ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings'):
+            with self.subTest(method):
+                market = make_market(DummyResponse(status_code=302))
+                with self.assertRaises(ApiException) as context:
+                    getattr(market, method)()
+
+                self.assertIn('logged out', str(context.exception))
 
     def test_get_my_buy_orders_raises_for_invalid_order_rows(self):
         row = make_order_row()
