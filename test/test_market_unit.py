@@ -71,7 +71,7 @@ def make_listing_row(listingid='5001', market_hash_name='Item'):
 MISSING = object()
 
 
-def make_query_reply(rows_key, total_key, rows=None, **data):
+def make_query_reply(rows=None, *, rows_key, total_key, **data):
     rows = [] if rows is None else rows
     reply = {'eResult': 1, 'bMore': False, total_key: len(rows), rows_key: rows}
     reply.update(data)
@@ -81,8 +81,8 @@ def make_query_reply(rows_key, total_key, rows=None, **data):
     return {'data': reply}
 
 
-make_buy_orders_reply = partial(make_query_reply, 'rgBuyOrders', 'cTotalBuyOrders')
-make_listings_reply = partial(make_query_reply, 'rgListings', 'cTotalListings')
+make_buy_orders_reply = partial(make_query_reply, rows_key='rgBuyOrders', total_key='cTotalBuyOrders')
+make_listings_reply = partial(make_query_reply, rows_key='rgListings', total_key='cTotalListings')
 
 
 def invalid_query_replies(make_reply, rows_key):
@@ -292,6 +292,7 @@ class TestSteamMarketUnit(TestCase):
         methods = [
             ('buy orders', 'get_my_buy_orders', make_buy_orders_reply, 'rgBuyOrders'),
             ('active listings', 'get_my_active_listings', make_listings_reply, 'rgListings'),
+            ('pending listings', 'get_my_pending_listings', make_listings_reply, 'rgListings'),
         ]
         for label, method, make_reply, rows_key in methods:
             for name, response in invalid_query_replies(make_reply, rows_key):
@@ -312,7 +313,7 @@ class TestSteamMarketUnit(TestCase):
                 with self.assertRaises(ApiException):
                     market.get_my_buy_orders()
 
-    def test_get_my_active_listings_raises_for_invalid_listing_rows(self):
+    def test_market_query_raises_for_invalid_listing_rows(self):
         row = make_listing_row()
         cases = [
             ('no listing', {key: value for key, value in row.items() if key != 'listing'}),
@@ -323,11 +324,12 @@ class TestSteamMarketUnit(TestCase):
             ('no market_hash_name', {**row, 'description': {}}),
             ('market_hash_name not str', {**row, 'description': {'market_hash_name': 5}}),
         ]
-        for name, listing_row in cases:
-            with self.subTest(name):
-                market = make_market(DummyResponse(json_data=make_listings_reply([listing_row])))
-                with self.assertRaises(ApiException):
-                    market.get_my_active_listings()
+        for method in ('get_my_active_listings', 'get_my_pending_listings'):
+            for name, listing_row in cases:
+                with self.subTest(f'{method}: {name}'):
+                    market = make_market(DummyResponse(json_data=make_listings_reply([listing_row])))
+                    with self.assertRaises(ApiException):
+                        getattr(market, method)()
 
     def test_market_query_errors_do_not_include_the_reply(self):
         marker = 'made-up-marker-4c1f'
