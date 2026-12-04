@@ -2,7 +2,7 @@ import json
 from unittest import TestCase
 from unittest.mock import MagicMock
 
-from steampy.exceptions import ApiException
+from steampy.exceptions import ApiException, LoginRequired
 from steampy.market import SteamMarket
 from steampy.models import Currency, GameOptions
 
@@ -19,59 +19,95 @@ class DummyResponse:
         return self._json_data
 
 
-def make_listing(listingid, asset_id, market_hash_name='Item'):
-    return {
-        'listingid': str(listingid),
-        'time_created': 1600000000,
-        'price': 100,
-        'fee': 5,
-        'currencyid': '2001',
-        'status': 1,
-        'active': True,
-        'asset': {
-            'appid': 730,
-            'contextid': '2',
-            'id': str(asset_id),
-            'market_hash_name': market_hash_name,
-        },
-    }
-
-
-def make_buy_order(buy_orderid, appid=730, quantity='2', quantity_remaining='2'):
-    return {
-        'appid': appid,
+def make_order_row(buy_orderid='1001', **order_overrides):
+    order = {
+        'appid': 730,
         'hash_name': 'Item',
-        'wallet_currency': 1,
-        'price': '100',
-        'quantity': quantity,
-        'quantity_remaining': quantity_remaining,
+        'wallet_currency': 20,
+        'price': 12,
+        'quantity': '2',
+        'quantity_remaining': '2',
         'buy_orderid': str(buy_orderid),
-        'description': {'type': 'item', 'value': 'Item'},
+        'time_created': 1764000000,
     }
-
-
-def make_listings_page(
-    listings=None,
-    buy_orders=None,
-    listings_to_confirm=None,
-    listings_on_hold=None,
-    total_count=None,
-    start=0,
-    success=True,
-):
-    listings = [] if listings is None else listings
+    order.update(order_overrides)
     return {
-        'success': success,
-        'pagesize': 100,
-        'total_count': len(listings) if total_count is None else total_count,
-        'start': start,
-        'num_active_listings': len(listings),
-        'assets': {},
-        'listings': listings,
-        'listings_on_hold': [] if listings_on_hold is None else listings_on_hold,
-        'listings_to_confirm': [] if listings_to_confirm is None else listings_to_confirm,
-        'buy_orders': [] if buy_orders is None else buy_orders,
+        'order': order,
+        'description': {'appid': 730, 'market_hash_name': 'Item'},
+        'recent_price': 15,
+        'recent_price_currency': 20,
     }
+
+
+def make_listing_row(listingid='5001', market_hash_name='Item'):
+    return {
+        'listing': {
+            'listingid': str(listingid),
+            'asset': {
+                'appid': 730,
+                'contextid': '2',
+                'id': '7001',
+                'classid': '100',
+                'instanceid': '0',
+                'amount': '1',
+                'status': 2,
+            },
+            'price': '8697',
+            'fee': '1303',
+            'status': 1,
+            'active': True,
+            'time_created': 1764000000,
+            'time_finish_hold': 0,
+        },
+        'description': {'appid': 730, 'market_hash_name': market_hash_name},
+        'asset': {},
+        'recent_price': 5,
+        'recent_price_currency': 20,
+        'market_low': 5,
+    }
+
+
+MISSING = object()
+
+
+def make_buy_orders_reply(rows=None, **data):
+    rows = [] if rows is None else rows
+    reply = {'eResult': 1, 'bMore': False, 'cTotalBuyOrders': len(rows), 'rgBuyOrders': rows}
+    reply.update(data)
+    for key, value in list(reply.items()):
+        if value is MISSING:
+            del reply[key]
+    return {'data': reply}
+
+
+def make_listings_reply(rows=None, **data):
+    rows = [] if rows is None else rows
+    reply = {'eResult': 1, 'bMore': False, 'cTotalListings': len(rows), 'rgListings': rows}
+    reply.update(data)
+    for key, value in list(reply.items()):
+        if value is MISSING:
+            del reply[key]
+    return {'data': reply}
+
+
+def invalid_query_replies(make_reply, rows_key):
+    return [
+        ('status 302', DummyResponse(status_code=302)),
+        ('status 500', DummyResponse(status_code=500)),
+        ('status 429', DummyResponse(status_code=429)),
+        ('not json', DummyResponse(json_data=json.JSONDecodeError('bad', 'doc', 0))),
+        ('null body', DummyResponse(json_data=None)),
+        ('list body', DummyResponse(json_data=[])),
+        ('no data', DummyResponse(json_data={})),
+        ('data not dict', DummyResponse(json_data={'data': []})),
+        ('eResult 2', DummyResponse(json_data=make_reply(eResult=2))),
+        ('eResult missing', DummyResponse(json_data=make_reply(eResult=MISSING))),
+        ('bMore missing', DummyResponse(json_data=make_reply(bMore=MISSING))),
+        ('bMore string', DummyResponse(json_data=make_reply(bMore='true'))),
+        ('bMore int', DummyResponse(json_data=make_reply(bMore=1))),
+        (f'{rows_key} missing', DummyResponse(json_data=make_reply(**{rows_key: MISSING}))),
+        (f'{rows_key} null', DummyResponse(json_data=make_reply(**{rows_key: None}))),
+    ]
 
 
 def make_market(*responses):
@@ -79,10 +115,6 @@ def make_market(*responses):
     market.was_login_executed = True
     market._request = MagicMock(side_effect=list(responses))
     return market
-
-
-def expected_params(language='english', start=0):
-    return {'start': start, 'count': 100, 'norender': 1, 'l': language}
 
 
 class TestSteamMarketUnit(TestCase):
@@ -104,172 +136,322 @@ class TestSteamMarketUnit(TestCase):
         with self.assertRaises(ApiException):
             market.buy_item('AK-47', '1', 100, 10, GameOptions.CS, Currency.USD)
 
-    def test_get_my_market_listings_makes_one_request_with_expected_url_and_params(self):
-        market = make_market(DummyResponse(json_data=make_listings_page([make_listing('1', '10')])))
+    def test_get_my_buy_orders_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data=make_buy_orders_reply()))
 
-        result = market.get_my_market_listings()
+        market.get_my_buy_orders()
 
         market._request.assert_called_once_with(
-            'GET', 'https://steamcommunity.com/market/mylistings', params=expected_params()
+            'GET',
+            'https://steamcommunity.com/market/actions',
+            params={'q': 'QueryMyBuyOrders', 'qp': '[0,50,true]'},
+            headers={'x-valve-request-type': 'queryAction'},
+            allow_redirects=False,
         )
-        self.assertEqual(set(result), {'buy_orders', 'listings', 'listings_to_confirm'})
 
-    def test_get_my_market_listings_returns_buy_orders_without_description(self):
-        orders = [
-            make_buy_order('1', appid=730),
-            make_buy_order('2', appid=570),
-            make_buy_order('3', appid=440),
-        ]
-        market = make_market(DummyResponse(json_data=make_listings_page(buy_orders=orders)))
+    def test_get_my_active_listings_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data=make_listings_reply()))
 
-        result = market.get_my_market_listings()
+        market.get_my_active_listings()
 
-        self.assertEqual([order['buy_orderid'] for order in result['buy_orders']], ['1', '2', '3'])
-        self.assertEqual([order['appid'] for order in result['buy_orders']], [730, 570, 440])
-        self.assertEqual(
-            result['buy_orders'],
-            [{key: value for key, value in order.items() if key != 'description'} for order in orders],
+        market._request.assert_called_once_with(
+            'GET',
+            'https://steamcommunity.com/market/actions',
+            params={
+                'q': 'QueryMyListings',
+                'qp': '[0,50,{"bGetAllData":true,"category":"active"}]',
+            },
+            headers={'x-valve-request-type': 'queryAction'},
+            allow_redirects=False,
         )
-        for order in result['buy_orders']:
+
+    def test_get_my_pending_listings_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data=make_listings_reply()))
+
+        market.get_my_pending_listings()
+
+        market._request.assert_called_once_with(
+            'GET',
+            'https://steamcommunity.com/market/actions',
+            params={
+                'q': 'QueryMyListings',
+                'qp': '[0,50,{"bGetAllData":true,"category":"pendingconfirmation"}]',
+            },
+            headers={'x-valve-request-type': 'queryAction'},
+            allow_redirects=False,
+        )
+
+    def test_get_my_buy_orders_returns_order_dicts(self):
+        rows = [make_order_row('1001'), make_order_row('1002'), make_order_row('1003')]
+        market = make_market(DummyResponse(json_data=make_buy_orders_reply(rows)))
+
+        result = market.get_my_buy_orders()
+
+        self.assertEqual(result, [row['order'] for row in rows])
+        for order in result:
             self.assertNotIn('description', order)
 
-    def test_get_my_market_listings_keeps_partly_filled_buy_order_quantities(self):
-        order = make_buy_order('1', quantity='10', quantity_remaining='4')
-        market = make_market(DummyResponse(json_data=make_listings_page(buy_orders=[order])))
+    def test_get_my_buy_orders_keeps_partly_filled_quantities(self):
+        row = make_order_row(quantity='10', quantity_remaining='4')
+        market = make_market(DummyResponse(json_data=make_buy_orders_reply([row])))
 
-        result = market.get_my_market_listings()
+        result = market.get_my_buy_orders()
 
-        self.assertEqual(result['buy_orders'][0]['quantity'], '10')
-        self.assertEqual(result['buy_orders'][0]['quantity_remaining'], '4')
+        self.assertEqual(result[0]['quantity'], '10')
+        self.assertEqual(result[0]['quantity_remaining'], '4')
 
-    def test_get_my_market_listings_returns_empty_lists_without_orders_or_listings(self):
-        market = make_market(DummyResponse(json_data=make_listings_page()))
+    def test_market_query_returns_empty_list(self):
+        cases = [
+            ('buy orders', 'get_my_buy_orders', make_buy_orders_reply()),
+            ('active listings', 'get_my_active_listings', make_listings_reply()),
+            ('pending listings', 'get_my_pending_listings', make_listings_reply()),
+        ]
+        for name, method, reply in cases:
+            with self.subTest(name):
+                market = make_market(DummyResponse(json_data=reply))
+                self.assertEqual(getattr(market, method)(), [])
+                self.assertEqual(market._request.call_count, 1)
 
-        result = market.get_my_market_listings()
+    def test_get_my_active_listings_copies_market_hash_name_into_asset(self):
+        rows = [
+            make_listing_row('5001', 'Alpha Item'),
+            make_listing_row('5002', 'Beta Item'),
+        ]
+        market = make_market(DummyResponse(json_data=make_listings_reply(rows)))
 
-        self.assertEqual(result, {'buy_orders': [], 'listings': [], 'listings_to_confirm': []})
-        self.assertEqual(market._request.call_count, 1)
+        result = market.get_my_active_listings()
 
-    def test_get_my_market_listings_returns_listings_to_confirm_without_another_request(self):
-        awaiting = make_listing('9', '90')
-        market = make_market(DummyResponse(json_data=make_listings_page(listings_to_confirm=[awaiting])))
+        self.assertEqual(
+            [listing['asset']['market_hash_name'] for listing in result],
+            ['Alpha Item', 'Beta Item'],
+        )
+        self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
+        for listing in result:
+            self.assertIsInstance(listing['price'], str)
+            self.assertIsInstance(listing['fee'], str)
 
-        result = market.get_my_market_listings()
+    def test_get_my_pending_listings_copies_market_hash_name_into_asset(self):
+        rows = [
+            make_listing_row('5001', 'Alpha Item'),
+            make_listing_row('5002', 'Beta Item'),
+        ]
+        market = make_market(DummyResponse(json_data=make_listings_reply(rows)))
 
-        self.assertEqual(result['listings_to_confirm'], [awaiting])
-        self.assertEqual(result['listings'], [])
-        self.assertEqual(market._request.call_count, 1)
+        result = market.get_my_pending_listings()
 
-    def test_get_my_market_listings_does_not_return_listings_on_hold(self):
-        on_hold = make_listing('9', '90')
-        market = make_market(DummyResponse(json_data=make_listings_page(listings_on_hold=[on_hold])))
+        self.assertEqual(
+            [listing['asset']['market_hash_name'] for listing in result],
+            ['Alpha Item', 'Beta Item'],
+        )
+        self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
+        for listing in result:
+            self.assertIsInstance(listing['price'], str)
+            self.assertIsInstance(listing['fee'], str)
 
-        result = market.get_my_market_listings()
-
-        self.assertNotIn('listings_on_hold', result)
-
-    def test_get_my_market_listings_pages_through_all_listings(self):
-        all_listings = [make_listing(str(i), str(1000 + i)) for i in range(250)]
+    def test_get_my_buy_orders_pages_through_all_orders(self):
+        rows = [make_order_row(i) for i in range(78)]
         pages = [
-            make_listings_page(all_listings[:100], total_count=250, buy_orders=[make_buy_order('first')]),
-            make_listings_page(all_listings[100:200], total_count=250, start=100, buy_orders=[make_buy_order('second')]),
-            make_listings_page(all_listings[200:], total_count=250, start=200, buy_orders=[make_buy_order('third')]),
+            make_buy_orders_reply(rows[:50], bMore=True),
+            make_buy_orders_reply(rows[50:75], bMore=True),
+            make_buy_orders_reply(rows[75:]),
         ]
         market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
-        result = market.get_my_market_listings()
+        result = market.get_my_buy_orders()
 
-        self.assertEqual([call.kwargs['params']['start'] for call in market._request.call_args_list], [0, 100, 200])
-        self.assertEqual(result['listings'], all_listings)
-        self.assertEqual([order['buy_orderid'] for order in result['buy_orders']], ['first'])
+        self.assertEqual(
+            [call.kwargs['params']['qp'] for call in market._request.call_args_list],
+            ['[0,50,true]', '[50,25,true]', '[75,25,true]'],
+        )
+        self.assertEqual(result, [row['order'] for row in rows])
 
-    def test_get_my_market_listings_makes_one_request_for_exactly_one_page(self):
-        listings = [make_listing(str(i), str(1000 + i)) for i in range(100)]
-        market = make_market(DummyResponse(json_data=make_listings_page(listings, total_count=100)))
+    def test_get_my_active_listings_pages_through_all_listings(self):
+        rows = [make_listing_row(i) for i in range(52)]
+        active = '{"bGetAllData":true,"category":"active"}'
+        pages = [
+            make_listings_reply(rows[:50], bMore=True),
+            make_listings_reply(rows[50:]),
+        ]
+        market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
-        result = market.get_my_market_listings()
+        result = market.get_my_active_listings()
 
-        self.assertEqual(result['listings'], listings)
+        self.assertEqual(
+            [call.kwargs['params']['qp'] for call in market._request.call_args_list],
+            [f'[0,50,{active}]', f'[50,25,{active}]'],
+        )
+        self.assertEqual([listing['listingid'] for listing in result], [str(i) for i in range(52)])
+
+    def test_market_query_stops_on_b_more_false(self):
+        rows = [make_order_row(i) for i in range(50)]
+        market = make_market(DummyResponse(json_data=make_buy_orders_reply(rows)))
+
+        result = market.get_my_buy_orders()
+
+        self.assertEqual(len(result), 50)
         self.assertEqual(market._request.call_count, 1)
 
-    def test_get_my_market_listings_raises_when_later_page_fails(self):
-        first_page = make_listings_page([make_listing(str(i), str(1000 + i)) for i in range(100)], total_count=250)
-        market = make_market(DummyResponse(json_data=first_page), DummyResponse(status_code=500))
-
-        with self.assertRaises(ApiException) as context:
-            market.get_my_market_listings()
-
-        self.assertIn('500', str(context.exception))
-
-    def test_get_my_market_listings_raises_when_later_page_has_no_listings(self):
-        first_page = make_listings_page([make_listing(str(i), str(1000 + i)) for i in range(100)], total_count=250)
-        empty_page = make_listings_page([], total_count=250, start=100)
-        market = make_market(DummyResponse(json_data=first_page), DummyResponse(json_data=empty_page))
-
-        with self.assertRaises(ApiException):
-            market.get_my_market_listings()
-
-    def test_get_my_market_listings_raises_for_invalid_first_reply(self):
-        def page_without(key):
-            page = make_listings_page()
-            del page[key]
-            return DummyResponse(json_data=page)
-
+    def test_market_query_raises_on_empty_page_while_b_more_true(self):
         cases = [
-            ('status 500', DummyResponse(status_code=500, json_data=make_listings_page())),
-            ('not json', DummyResponse(json_data=json.JSONDecodeError('bad', 'doc', 0))),
-            ('null', DummyResponse(json_data=None)),
-            ('list', DummyResponse(json_data=[])),
-            ('success false', DummyResponse(json_data=make_listings_page(success=False))),
-            ('success missing', page_without('success')),
-            ('buy_orders missing', page_without('buy_orders')),
-            ('buy_orders null', DummyResponse(json_data={**make_listings_page(), 'buy_orders': None})),
-            ('listings missing', page_without('listings')),
-            ('listings_to_confirm missing', page_without('listings_to_confirm')),
-            ('total_count text', DummyResponse(json_data={**make_listings_page(), 'total_count': '100'})),
-        ]
-
-        for name, response in cases:
-            with self.subTest(name):
-                market = make_market(response)
-                with self.assertRaises(ApiException):
-                    market.get_my_market_listings()
-
-    def test_get_my_market_listings_errors_do_not_include_the_reply(self):
-        marker = 'made-up-marker-4c1f'
-        page_with_marker = make_listings_page(
-            buy_orders=[{**make_buy_order('1'), 'hash_name': marker}],
-            listings=[{**make_listing('1', '10'), 'market_hash_name': marker}],
-        )
-        del page_with_marker['listings_to_confirm']
-        cases = [
-            ('marker in buy order and listing', DummyResponse(json_data=page_with_marker)),
-            ('list reply', DummyResponse(json_data=[{'content': marker}])),
-            ('total_count text', DummyResponse(json_data={**make_listings_page(), 'total_count': marker})),
+            ('first page', [make_buy_orders_reply([], bMore=True)]),
             (
-                'success false with long message',
-                DummyResponse(json_data={**make_listings_page(success=False), 'message': 'x' * 5000}),
+                'later page',
+                [
+                    make_buy_orders_reply([make_order_row(0)], bMore=True),
+                    make_buy_orders_reply([], bMore=True),
+                ],
             ),
         ]
+        for name, pages in cases:
+            with self.subTest(name):
+                market = make_market(*[DummyResponse(json_data=page) for page in pages])
+                with self.assertRaises(ApiException):
+                    market.get_my_buy_orders()
 
+    def test_market_query_raises_when_later_page_fails(self):
+        first_page = DummyResponse(
+            json_data=make_buy_orders_reply([make_order_row(0)], bMore=True)
+        )
+        cases = [
+            ('status 500', DummyResponse(status_code=500)),
+            ('not json', DummyResponse(json_data=json.JSONDecodeError('bad', 'doc', 0))),
+            ('eResult 2', DummyResponse(json_data=make_buy_orders_reply(eResult=2))),
+        ]
         for name, response in cases:
+            with self.subTest(name):
+                market = make_market(first_page, response)
+                with self.assertRaises(ApiException):
+                    market.get_my_buy_orders()
+
+    def test_market_query_raises_for_invalid_reply(self):
+        methods = [
+            ('buy orders', 'get_my_buy_orders', make_buy_orders_reply, 'rgBuyOrders'),
+            ('active listings', 'get_my_active_listings', make_listings_reply, 'rgListings'),
+        ]
+        for label, method, make_reply, rows_key in methods:
+            for name, response in invalid_query_replies(make_reply, rows_key):
+                with self.subTest(f'{label}: {name}'):
+                    market = make_market(response)
+                    with self.assertRaises(ApiException):
+                        getattr(market, method)()
+
+    def test_get_my_buy_orders_raises_for_invalid_order_rows(self):
+        row = make_order_row()
+        cases = [
+            ('no order', {key: value for key, value in row.items() if key != 'order'}),
+            ('order not dict', {**row, 'order': 'x'}),
+        ]
+        for name, order_row in cases:
+            with self.subTest(name):
+                market = make_market(
+                    DummyResponse(json_data=make_buy_orders_reply([order_row]))
+                )
+                with self.assertRaises(ApiException):
+                    market.get_my_buy_orders()
+
+    def test_get_my_active_listings_raises_for_invalid_listing_rows(self):
+        row = make_listing_row()
+        cases = [
+            ('no listing', {key: value for key, value in row.items() if key != 'listing'}),
+            ('listing not dict', {**row, 'listing': 'x'}),
+            (
+                'no asset',
+                {
+                    **row,
+                    'listing': {
+                        key: value
+                        for key, value in row['listing'].items()
+                        if key != 'asset'
+                    },
+                },
+            ),
+            ('asset not dict', {**row, 'listing': {**row['listing'], 'asset': []}}),
+            (
+                'no description',
+                {key: value for key, value in row.items() if key != 'description'},
+            ),
+            ('no market_hash_name', {**row, 'description': {}}),
+            ('market_hash_name not str', {**row, 'description': {'market_hash_name': 5}}),
+        ]
+        for name, listing_row in cases:
+            with self.subTest(name):
+                market = make_market(
+                    DummyResponse(json_data=make_listings_reply([listing_row]))
+                )
+                with self.assertRaises(ApiException):
+                    market.get_my_active_listings()
+
+    def test_market_query_errors_do_not_include_the_reply(self):
+        marker = 'made-up-marker-4c1f'
+        row = make_listing_row()
+        cases = [
+            (
+                'not json',
+                'get_my_active_listings',
+                DummyResponse(
+                    json_data=json.JSONDecodeError('bad', 'doc', 0), text=marker
+                ),
+            ),
+            (
+                'status 500',
+                'get_my_active_listings',
+                DummyResponse(status_code=500, text=marker),
+            ),
+            (
+                'data is marker',
+                'get_my_active_listings',
+                DummyResponse(json_data={'data': marker}),
+            ),
+            (
+                'eResult 2 with message',
+                'get_my_active_listings',
+                DummyResponse(json_data=make_listings_reply(eResult=2, message=marker)),
+            ),
+            (
+                'order is marker',
+                'get_my_buy_orders',
+                DummyResponse(json_data=make_buy_orders_reply([{'order': marker}])),
+            ),
+            (
+                'description note',
+                'get_my_pending_listings',
+                DummyResponse(
+                    json_data=make_listings_reply(
+                        [
+                            {
+                                **row,
+                                'description': {
+                                    'market_hash_name': None,
+                                    'note': marker,
+                                },
+                            }
+                        ]
+                    )
+                ),
+            ),
+        ]
+        for name, method, response in cases:
             with self.subTest(name):
                 market = make_market(response)
                 with self.assertRaises(ApiException) as context:
-                    market.get_my_market_listings()
+                    getattr(market, method)()
 
                 message = str(context.exception)
                 self.assertNotIn(marker, message)
                 self.assertLess(len(message), 500)
 
-    def test_get_my_market_listings_passes_language(self):
-        market = make_market(DummyResponse(json_data=make_listings_page()))
-
-        market.get_my_market_listings('german')
-
-        market._request.assert_called_once_with(
-            'GET', 'https://steamcommunity.com/market/mylistings', params=expected_params('german')
-        )
+    def test_market_query_requires_login(self):
+        for method in (
+            'get_my_buy_orders',
+            'get_my_active_listings',
+            'get_my_pending_listings',
+        ):
+            with self.subTest(method):
+                market = SteamMarket(MagicMock())
+                market._request = MagicMock()
+                with self.assertRaises(LoginRequired):
+                    getattr(market, method)()
+                market._request.assert_not_called()
 
     def test_create_buy_order_raises_with_steam_message_and_single_request(self):
         market = SteamMarket(MagicMock())
