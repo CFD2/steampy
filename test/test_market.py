@@ -43,18 +43,22 @@ class TestMarket(TestCase):
             self.assertTrue(response['success'])
             self.assertIn('prices', response)
 
-    def test_get_all_listings_from_market(self):
+    def test_get_my_buy_orders_and_listings(self):
         client = SteamClient(self.credentials.api_key)
         client.login(self.credentials.login, self.credentials.password, self.shared_secret, self.steam_id, self.identity_secret)
-        listings = client.market.get_my_market_listings()
-        self.assertEqual(len(listings), 3)
-        self.assertIsInstance(listings.get('buy_orders'), list)
-        self.assertIsInstance(listings.get('listings'), list)
-        self.assertIsInstance(listings.get('listings_to_confirm'), list)
-        for listing in listings.get('listings'):
+        buy_orders = client.market.get_my_buy_orders()
+        active_listings = client.market.get_my_active_listings()
+        pending_listings = client.market.get_my_pending_listings()
+        self.assertIsInstance(buy_orders, list)
+        self.assertIsInstance(active_listings, list)
+        self.assertIsInstance(pending_listings, list)
+        for buy_order in buy_orders:
+            self.assertIn('buy_orderid', buy_order)
+        for listing in active_listings + pending_listings:
             self.assertIn('listingid', listing)
-            self.assertIsInstance(listing.get('asset'), dict)
-            self.assertIn('id', listing.get('asset'))
+            self.assertIsInstance(listing['asset'], dict)
+            self.assertIn('id', listing['asset'])
+            self.assertIn('market_hash_name', listing['asset'])
 
     def test_create_and_remove_sell_listing(self):
         client = SteamClient(self.credentials.api_key)
@@ -69,9 +73,8 @@ class TestMarket(TestCase):
         self.assertIsNotNone(asset_id_to_sell, 'You need at least 1 marketable item to pass this test')
         response = client.market.create_sell_order(asset_id_to_sell, game, '10000')
         self.assertTrue(response['success'])
-        listings = client.market.get_my_market_listings()
         listing_to_cancel = None
-        for listing in listings['listings'] + listings['listings_to_confirm']:
+        for listing in client.market.get_my_active_listings() + client.market.get_my_pending_listings():
             if listing['asset']['id'] == asset_id_to_sell:
                 listing_to_cancel = listing['listingid']
                 break
