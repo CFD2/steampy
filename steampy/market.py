@@ -98,7 +98,9 @@ class SteamMarket:
 
     @login_required
     def get_my_buy_orders(self) -> list:
-        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_options=True, rows_key='rgBuyOrders')
+        rows = self._query_my_market_rows(
+            'QueryMyBuyOrders', qp_options=True, rows_key='rgBuyOrders', total_key='cTotalBuyOrders'
+        )
         orders = []
         for row in rows:
             order = row.get('order') if isinstance(row, dict) else None
@@ -117,7 +119,9 @@ class SteamMarket:
 
     def _query_my_listings(self, category: str) -> list:
         qp_options = {'bGetAllData': True, 'category': category}
-        rows = self._query_my_market_rows('QueryMyListings', qp_options=qp_options, rows_key='rgListings')
+        rows = self._query_my_market_rows(
+            'QueryMyListings', qp_options=qp_options, rows_key='rgListings', total_key='cTotalListings'
+        )
         listings = []
         for row in rows:
             if (
@@ -135,10 +139,11 @@ class SteamMarket:
             listings.append(listing)
         return listings
 
-    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict], rows_key: str) -> list:
+    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict], rows_key: str, total_key: str) -> list:
         url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
         headers = {'x-valve-request-type': 'queryAction'}
         rows = []
+        total = None
         start = 0
         count = 50
         while True:
@@ -147,6 +152,8 @@ class SteamMarket:
             response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
             if 300 <= response.status_code < 400:
                 raise ApiException(f'{action} failed: logged out (HTTP code {response.status_code})')
+            if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+                raise TooManyRequests(f'{action} failed: too many requests')
             if response.status_code != HTTPStatus.OK:
                 raise ApiException(f'{action} failed: HTTP code {response.status_code}')
             try:
@@ -162,6 +169,10 @@ class SteamMarket:
                 raise ApiException(f'{action} reply has no bool bMore')
             if not isinstance(data.get(rows_key), list):
                 raise ApiException(f'{action} reply has no {rows_key} list')
+            if type(data.get(total_key)) is not int:
+                raise ApiException(f'{action} reply has no int {total_key}')
+            if total is None:
+                total = data[total_key]
             page_rows = data[rows_key]
             if not page_rows and data['bMore']:
                 raise ApiException(f'{action} returned a page without rows while bMore is true')
@@ -170,6 +181,8 @@ class SteamMarket:
                 break
             start += count
             count = 25
+        if len(rows) != total:
+            raise ApiException(f'{action} returned a row count that differs from {total_key} on the first page')
         return rows
 
     @login_required
