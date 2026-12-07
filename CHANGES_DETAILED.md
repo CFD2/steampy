@@ -265,7 +265,7 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 - Added `get_my_buy_orders()`, `get_my_active_listings()`, and `get_my_pending_listings()`. Each returns a list of rows with Steam's field names.
 - Each method sends `GET /market/actions` with `QueryMyBuyOrders` or `QueryMyListings`. The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
 - Listing rows get `asset.market_hash_name`, copied from the item description.
-- Each method raises `ApiException` on a redirect, on an HTTP status other than 200 except 429, on a reply that isn't JSON or has an unexpected form, on an `eResult` other than 1, on a page without rows while Steam reports more rows, on a reply without an integer total, and on a row count that differs from the total on the first page. An HTTP 429 raises `TooManyRequests`.
+- Each method raises `ApiException` on a redirect, on an HTTP status other than 200 and 429, on a reply that isn't JSON or has an unexpected form, on an `eResult` other than 1, on a page without rows while Steam reports more rows, on a reply without an integer total, and on a row count that differs from the total on the first page. An HTTP 429 raises `TooManyRequests`.
 - Buy order rows keep the old fields, but `price` is now a number, not text. Listing `price` and `fee` are now text, not numbers.
 
 ### Tests
