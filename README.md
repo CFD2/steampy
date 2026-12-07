@@ -557,7 +557,7 @@ Using `SteamClient.login` method is required before usage
 
 Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
 
-Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, and on a page without rows while Steam reports more rows. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
+Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200 except 429, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, on a page without rows while Steam reports more rows, on a reply without an integer total, and on a row count that differs from the total on the first page, when an order fills or a listing sells between two pages. An HTTP 429 raises `TooManyRequests`. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
 
 ```python
 from steampy.client import SteamClient
