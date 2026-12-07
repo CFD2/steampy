@@ -255,3 +255,19 @@ Steam replaced its Market pages on November 23, 2026. Wallet and listing data le
 
 ### Tests
 - Added unit tests for both functions in `test/test_client_unit.py` and `test/test_market_unit.py`.
+
+## 13) Steam Market query actions (December 2026)
+
+Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 3, 2026. Steam's new Market pages read the buy orders and listings with query actions on `/market/actions`.
+
+### `steampy/market.py`
+- **Breaking:** removed `get_my_market_listings(...)`. The entry in section 12 on `/market/mylistings` no longer applies.
+- Added `get_my_buy_orders()`, `get_my_active_listings()`, and `get_my_pending_listings()`. Each returns a list of rows with Steam's field names.
+- Each method sends `GET /market/actions` with `QueryMyBuyOrders` or `QueryMyListings`. The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
+- Listing rows get `asset.market_hash_name`, copied from the item description.
+- Each method raises `ApiException` on a redirect, on an HTTP status other than 200 and 429, on a reply that isn't JSON or has an unexpected form, on an `eResult` other than 1, on a page without rows while Steam reports more rows, on a reply without an integer total, and on a row count that differs from the total on the first page. An HTTP 429 raises `TooManyRequests`.
+- Buy order rows keep the old fields, but `price` is now a number, not text. Listing `price` and `fee` are now text, not numbers.
+
+### Tests
+- Replaced the unit tests of `get_my_market_listings` in `test/test_market_unit.py` with tests of the three methods, with made-up replies in Steam's format.
+- Changed the live tests in `test/test_market.py` to call the new methods.
