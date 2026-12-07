@@ -169,9 +169,9 @@ class SteamMarket:
                 raise ApiException(f'{action} reply has no bool bMore')
             if not isinstance(data.get(rows_key), list):
                 raise ApiException(f'{action} reply has no {rows_key} list')
-            if type(data.get(total_key)) is not int:
-                raise ApiException(f'{action} reply has no int {total_key}')
             if total is None:
+                if type(data.get(total_key)) is not int:
+                    raise ApiException(f'{action} reply has no int {total_key}')
                 total = data[total_key]
             page_rows = data[rows_key]
             if not page_rows and data['bMore']:

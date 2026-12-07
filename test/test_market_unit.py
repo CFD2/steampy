@@ -84,6 +84,8 @@ def make_query_reply(rows=None, *, rows_key, total_key, **data):
 make_buy_orders_reply = partial(make_query_reply, rows_key='rgBuyOrders', total_key='cTotalBuyOrders')
 make_listings_reply = partial(make_query_reply, rows_key='rgListings', total_key='cTotalListings')
 
+MARKET_QUERY_METHODS = ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings')
+
 
 def invalid_query_replies(make_reply, rows_key, total_key):
     return [
@@ -310,7 +312,7 @@ class TestSteamMarketUnit(TestCase):
                         getattr(market, method)()
 
     def test_market_query_raises_logged_out_on_redirect(self):
-        for method in ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings'):
+        for method in MARKET_QUERY_METHODS:
             with self.subTest(method):
                 market = make_market(DummyResponse(status_code=302))
                 with self.assertRaises(ApiException) as context:
@@ -319,11 +321,29 @@ class TestSteamMarketUnit(TestCase):
                 self.assertIn('logged out', str(context.exception))
 
     def test_market_query_raises_on_429(self):
-        for method in ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings'):
+        for method in MARKET_QUERY_METHODS:
             with self.subTest(method):
                 market = make_market(DummyResponse(status_code=429))
                 with self.assertRaises(TooManyRequests):
                     getattr(market, method)()
+
+        market = make_market(
+            DummyResponse(json_data=make_buy_orders_reply([make_order_row(0)], bMore=True)),
+            DummyResponse(status_code=429),
+        )
+        with self.assertRaises(TooManyRequests):
+            market.get_my_buy_orders()
+
+    def test_get_my_buy_orders_reads_later_page_without_total(self):
+        rows = [make_order_row(i) for i in range(51)]
+        market = make_market(
+            DummyResponse(json_data=make_buy_orders_reply(rows[:50], bMore=True, cTotalBuyOrders=51)),
+            DummyResponse(json_data=make_buy_orders_reply(rows[50:], cTotalBuyOrders=MISSING)),
+        )
+
+        result = market.get_my_buy_orders()
+
+        self.assertEqual(len(result), 51)
 
     def test_market_query_raises_when_row_count_differs_from_total(self):
         for label, method, make_reply, make_row, total_key in (
@@ -418,7 +438,7 @@ class TestSteamMarketUnit(TestCase):
                 self.assertLess(len(message), 500)
 
     def test_market_query_requires_login(self):
-        for method in ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings'):
+        for method in MARKET_QUERY_METHODS:
             with self.subTest(method):
                 market = SteamMarket(MagicMock())
                 market._request = MagicMock()
