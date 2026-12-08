@@ -86,7 +86,7 @@ class TestMarket(TestCase):
         client.login(self.credentials.login, self.credentials.password, self.shared_secret, self.steam_id, self.identity_secret)
         # PUT THE REAL CURRENCY OF YOUR STEAM WALLET, OTHER CURRENCIES WON'T WORK
         response = client.market.create_buy_order(
-            'AK-47 | Redline (Field-Tested)', '10.34', 2, GameOptions.CS, Currency.EURO
+            'AK-47 | Redline (Field-Tested)', '10.34', 2, GameOptions.CS, Currency.EUR
         )
         buy_order_id = response['buy_orderid']
         self.assertEqual(response['success'], 1)

@@ -34,7 +34,7 @@ class Asset:
 class Currency(IntEnum):
     USD = 1
     GBP = 2
-    EURO = 3
+    EUR = 3
     CHF = 4
     RUB = 5
     PLN = 6

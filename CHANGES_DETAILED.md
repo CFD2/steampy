@@ -271,3 +271,8 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 ### Tests
 - Replaced the unit tests of `get_my_market_listings` in `test/test_market_unit.py` with tests of the three methods, with made-up replies in Steam's format.
 - Changed the live tests in `test/test_market.py` to call the new methods.
+
+## 14) Euro member renamed to its ISO code (December 2026)
+
+### `steampy/models.py`
+- **Breaking:** renamed `Currency.EURO` to `Currency.EUR`, the euro's ISO 4217 code, like the other members. The value stays 3.
