@@ -339,7 +339,7 @@ class TestSteamMarketUnit(TestCase):
         with self.assertRaises(ApiException):
             market.get_my_buy_orders()
 
-    def test_get_my_buy_orders_stops_at_a_short_page(self):
+    def test_get_my_buy_orders_raises_when_a_page_is_short(self):
         rows = [make_order_row(i) for i in range(150)]
         market = make_market(
             DummyResponse(json_data=make_query_reply(rows[:50], cTotal=150)),
