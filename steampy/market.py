@@ -172,10 +172,10 @@ class SteamMarket:
                 pages = math.ceil(total / page_size)
             elif data['cTotal'] != total:
                 raise ApiException(f'{action} returned a cTotal that differs from the first page')
+            if len(data['rgItems']) != min(page_size, total - page * page_size):
+                raise ApiException(f'{action} returned a row count that differs from cTotal')
             rows.extend(data['rgItems'])
             page += 1
-        if len(rows) != total:
-            raise ApiException(f'{action} returned a row count that differs from cTotal')
         return rows
 
     @login_required

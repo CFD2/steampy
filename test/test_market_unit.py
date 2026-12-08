@@ -339,6 +339,19 @@ class TestSteamMarketUnit(TestCase):
         with self.assertRaises(ApiException):
             market.get_my_buy_orders()
 
+    def test_get_my_buy_orders_stops_at_a_short_page(self):
+        rows = [make_order_row(i) for i in range(150)]
+        market = make_market(
+            DummyResponse(json_data=make_query_reply(rows[:50], cTotal=150)),
+            DummyResponse(json_data=make_query_reply([], cTotal=150)),
+            DummyResponse(json_data=make_query_reply(rows[100:], cTotal=150)),
+        )
+
+        with self.assertRaises(ApiException):
+            market.get_my_buy_orders()
+
+        self.assertEqual(sent_qps(market), ['[0,50,true]', '[50,50,true]'])
+
     def test_market_query_raises_when_row_count_differs_from_total(self):
         for method, make_row in (
             ('get_my_buy_orders', make_order_row),
