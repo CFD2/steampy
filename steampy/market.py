@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import random
 import time
 import urllib.parse
@@ -98,9 +99,7 @@ class SteamMarket:
 
     @login_required
     def get_my_buy_orders(self) -> list:
-        rows = self._query_my_market_rows(
-            'QueryMyBuyOrders', qp_options=True, rows_key='rgBuyOrders', total_key='cTotalBuyOrders'
-        )
+        rows = self._query_my_market_rows('QueryMyBuyOrders', qp_options=True)
         orders = []
         for row in rows:
             order = row.get('order') if isinstance(row, dict) else None
@@ -119,9 +118,7 @@ class SteamMarket:
 
     def _query_my_listings(self, category: str) -> list:
         qp_options = {'bGetAllData': True, 'category': category}
-        rows = self._query_my_market_rows(
-            'QueryMyListings', qp_options=qp_options, rows_key='rgListings', total_key='cTotalListings'
-        )
+        rows = self._query_my_market_rows('QueryMyListings', qp_options=qp_options)
         listings = []
         for row in rows:
             if (
@@ -139,15 +136,16 @@ class SteamMarket:
             listings.append(listing)
         return listings
 
-    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict], rows_key: str, total_key: str) -> list:
+    def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict]) -> list:
         url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
         headers = {'x-valve-request-type': 'queryAction'}
+        page_size = 50
         rows = []
         total = None
-        start = 0
-        count = 50
-        while True:
-            qp = json.dumps([start, count, qp_options], separators=(',', ':'))
+        pages = 1
+        page = 0
+        while page < pages:
+            qp = json.dumps([page * page_size, page_size, qp_options], separators=(',', ':'))
             params = {'q': action, 'qp': qp}
             response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
             if 300 <= response.status_code < 400:
@@ -165,24 +163,19 @@ class SteamMarket:
             data = body['data']
             if data.get('eResult') != 1:
                 raise ApiException(f'{action} failed: eResult is not 1')
-            if not isinstance(data.get('bMore'), bool):
-                raise ApiException(f'{action} reply has no bool bMore')
-            if not isinstance(data.get(rows_key), list):
-                raise ApiException(f'{action} reply has no {rows_key} list')
+            if not isinstance(data.get('rgItems'), list):
+                raise ApiException(f'{action} reply has no rgItems list')
+            if type(data.get('cTotal')) is not int or data['cTotal'] < 0:
+                raise ApiException(f'{action} reply has no non-negative int cTotal')
             if total is None:
-                if type(data.get(total_key)) is not int:
-                    raise ApiException(f'{action} reply has no int {total_key}')
-                total = data[total_key]
-            page_rows = data[rows_key]
-            if not page_rows and data['bMore']:
-                raise ApiException(f'{action} returned a page without rows while bMore is true')
-            rows.extend(page_rows)
-            if not data['bMore']:
-                break
-            start += count
-            count = 25
+                total = data['cTotal']
+                pages = math.ceil(total / page_size)
+            elif data['cTotal'] != total:
+                raise ApiException(f'{action} returned a cTotal that differs from the first page')
+            rows.extend(data['rgItems'])
+            page += 1
         if len(rows) != total:
-            raise ApiException(f'{action} returned a row count that differs from {total_key} on the first page')
+            raise ApiException(f'{action} returned a row count that differs from cTotal')
         return rows
 
     @login_required

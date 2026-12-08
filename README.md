@@ -555,9 +555,9 @@ Using `SteamClient.login` method is required before usage
 
 `get_my_pending_listings` returns the listings that wait for a mobile confirmation, with the same fields. None of the methods returns listings on hold.
 
-Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). The first request reads 50 rows, and each further request reads 25 more, until Steam reports no more rows.
+Each method sends `GET /market/actions` with a query action (`QueryMyBuyOrders` or `QueryMyListings`). Each request reads 50 rows, and the total row count (`cTotal`) in the first reply sets how many more requests follow.
 
-Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200 and 429, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, on a page without rows while Steam reports more rows, on a reply without an integer total, and on a row count that differs from the total on the first page, which happens when an order or listing is added or removed between two pages. An HTTP 429 raises `TooManyRequests`. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
+Each method raises `ApiException` on a redirect (a logged-out session), on any HTTP status other than 200 and 429, on a reply that isn't JSON or doesn't have the expected form, on an `eResult` other than 1, on a reply without a non-negative integer `cTotal`, on a later page whose total differs from the first page's, and on a row count that differs from `cTotal`. A later page's total differs when an order or listing is added or removed between two pages. An HTTP 429 raises `TooManyRequests`. So a failed read never looks like an account without orders or listings. The error messages leave out the reply's content.
 
 ```python
 from steampy.client import SteamClient
