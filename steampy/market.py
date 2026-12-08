@@ -109,6 +109,10 @@ class SteamMarket:
         return orders
 
     @login_required
+    def get_my_billing_info(self) -> dict:
+        return self._query_market_action('QueryUserBillingInfo', [])
+
+    @login_required
     def get_my_active_listings(self) -> list:
         return self._query_my_listings('active')
 
@@ -137,30 +141,13 @@ class SteamMarket:
         return listings
 
     def _query_my_market_rows(self, action: str, qp_options: Union[bool, dict]) -> list:
-        url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
-        headers = {'x-valve-request-type': 'queryAction'}
         page_size = 50
         rows = []
         total = None
         pages = 1
         page = 0
         while page < pages:
-            qp = json.dumps([page * page_size, page_size, qp_options], separators=(',', ':'))
-            params = {'q': action, 'qp': qp}
-            response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
-            if 300 <= response.status_code < 400:
-                raise ApiException(f'{action} failed: logged out (HTTP code {response.status_code})')
-            if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
-                raise TooManyRequests(f'{action} failed: too many requests')
-            if response.status_code != HTTPStatus.OK:
-                raise ApiException(f'{action} failed: HTTP code {response.status_code}')
-            try:
-                body = response.json()
-            except ValueError:
-                raise ApiException(f'{action} reply is not JSON') from None
-            if not isinstance(body, dict) or not isinstance(body.get('data'), dict):
-                raise ApiException(f'{action} reply has no data dict')
-            data = body['data']
+            data = self._query_market_action(action, [page * page_size, page_size, qp_options])
             if data.get('eResult') != 1:
                 raise ApiException(f'{action} failed: eResult is not 1')
             if not isinstance(data.get('rgItems'), list):
@@ -177,6 +164,25 @@ class SteamMarket:
             rows.extend(data['rgItems'])
             page += 1
         return rows
+
+    def _query_market_action(self, action: str, qp: list) -> dict:
+        url = f'{SteamUrl.COMMUNITY_URL}/market/actions'
+        headers = {'x-valve-request-type': 'queryAction'}
+        params = {'q': action, 'qp': json.dumps(qp, separators=(',', ':'))}
+        response = self._request('GET', url, params=params, headers=headers, allow_redirects=False)
+        if 300 <= response.status_code < 400:
+            raise ApiException(f'{action} failed: logged out (HTTP code {response.status_code})')
+        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            raise TooManyRequests(f'{action} failed: too many requests')
+        if response.status_code != HTTPStatus.OK:
+            raise ApiException(f'{action} failed: HTTP code {response.status_code}')
+        try:
+            body = response.json()
+        except ValueError:
+            raise ApiException(f'{action} reply is not JSON') from None
+        if not isinstance(body, dict) or not isinstance(body.get('data'), dict):
+            raise ApiException(f'{action} reply has no data dict')
+        return body['data']
 
     @login_required
     def create_sell_order(self, assetid: str, game: GameOptions, money_to_receive: str, confirm: bool = True) -> dict:

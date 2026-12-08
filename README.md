@@ -547,9 +547,12 @@ Each entry in `response['prices']` is a list, with first entry being date, secon
 
 **get_my_pending_listings() -> list**
 
+**get_my_billing_info() -> dict**
+
 Using `SteamClient.login` method is required before usage
 
 `get_my_buy_orders` returns the open buy orders. `get_my_active_listings` returns the listings that are for sale, and `get_my_pending_listings` returns the listings that wait for a mobile confirmation.
+`get_my_billing_info` returns the `data` object of Steam's `QueryUserBillingInfo` Market action as Steam sends it, `success` and `wallet_info` included, without checking its values.
 
 Each method raises `ApiException` when the read fails or is incomplete, and `TooManyRequests` when Steam reports too many requests.
 
