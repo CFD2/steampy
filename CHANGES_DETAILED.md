@@ -276,3 +276,12 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### `steampy/models.py`
 - **Breaking:** renamed `Currency.EURO` to `Currency.EUR`, the euro's ISO 4217 code, like the other members. The value stays 3.
+
+## 15) Billing info query action (December 2026)
+
+### `steampy/market.py`
+- Added `get_my_billing_info()`. It sends `GET /market/actions` with `QueryUserBillingInfo` and `qp=[]`, and returns the reply's `data` object as Steam sends it. It doesn't check the values.
+- The request and the reply checks of the Market query actions moved into one private method, `_query_market_action(...)`. `get_my_billing_info()` raises `ApiException` and `TooManyRequests` in the same cases as the methods in section 13, up to a reply without a `data` object. It doesn't check `eResult`, `cTotal`, or rows.
+
+### Tests
+- Added unit tests of `get_my_billing_info()` in `test/test_market_unit.py`, with made-up replies.

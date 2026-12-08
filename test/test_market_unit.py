@@ -80,10 +80,15 @@ def make_query_reply(rows=None, **data):
     return {'data': reply}
 
 
-MARKET_QUERY_METHODS = ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings')
+MARKET_QUERY_METHODS = (
+    'get_my_buy_orders',
+    'get_my_active_listings',
+    'get_my_pending_listings',
+    'get_my_billing_info',
+)
 
 
-def invalid_query_replies():
+def invalid_action_replies():
     return [
         ('status 302', DummyResponse(status_code=302)),
         ('status 500', DummyResponse(status_code=500)),
@@ -92,6 +97,12 @@ def invalid_query_replies():
         ('list body', DummyResponse(json_data=[])),
         ('no data', DummyResponse(json_data={})),
         ('data not dict', DummyResponse(json_data={'data': []})),
+    ]
+
+
+def invalid_query_replies():
+    return [
+        *invalid_action_replies(),
         ('eResult 2', DummyResponse(json_data=make_query_reply(eResult=2))),
         ('eResult missing', DummyResponse(json_data=make_query_reply(eResult=MISSING))),
         ('rgItems missing', DummyResponse(json_data=make_query_reply(rgItems=MISSING))),
@@ -148,6 +159,33 @@ class TestSteamMarketUnit(TestCase):
             headers={'x-valve-request-type': 'queryAction'},
             allow_redirects=False,
         )
+
+    def test_get_my_billing_info_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data={'data': {}}))
+
+        market.get_my_billing_info()
+
+        market._request.assert_called_once_with(
+            'GET',
+            'https://steamcommunity.com/market/actions',
+            params={'q': 'QueryUserBillingInfo', 'qp': '[]'},
+            headers={'x-valve-request-type': 'queryAction'},
+            allow_redirects=False,
+        )
+
+    def test_get_my_billing_info_returns_data(self):
+        data = {
+            'success': True,
+            'wallet_info': {
+                'success': 1,
+                'wallet_currency': 20,
+                'wallet_market_minimum': '1',
+                'wallet_currency_increment': '1',
+            },
+        }
+        market = make_market(DummyResponse(json_data={'data': data}))
+
+        self.assertEqual(market.get_my_billing_info(), data)
 
     def test_get_my_active_listings_makes_one_request_with_expected_url_and_params(self):
         market = make_market(DummyResponse(json_data=make_query_reply()))
@@ -294,6 +332,11 @@ class TestSteamMarketUnit(TestCase):
                     market = make_market(response)
                     with self.assertRaises(ApiException):
                         getattr(market, method)()
+        for name, response in invalid_action_replies():
+            with self.subTest(f'billing info: {name}'):
+                market = make_market(response)
+                with self.assertRaises(ApiException):
+                    market.get_my_billing_info()
 
     def test_market_query_raises_logged_out_on_redirect(self):
         for method in MARKET_QUERY_METHODS:
