@@ -607,7 +607,7 @@ from steampy.client import SteamClient
 from steampy.models import GameOptions, Currency
 
 with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_SHARED_SECRET') as client:
-    response = client.market.create_buy_order("AK-47 | Redline (Field-Tested)", "1034", 2, GameOptions.CS, Currency.EURO)
+    response = client.market.create_buy_order("AK-47 | Redline (Field-Tested)", "1034", 2, GameOptions.CS, Currency.EUR)
     buy_order_id = response["buy_orderid"]
 ```
 ⚠️ `price_single_item` has to be in cents, so "10.34" should be passed has "1034"
@@ -663,7 +663,7 @@ Currencies
 | ---            | ---                         |
 | Currency.USD   | United States Dollar        |
 | Currency.GBP   | United Kingdom Pound        |
-| Currency.EURO  | European Union Euro         |
+| Currency.EUR   | European Union Euro         |
 | Currency.CHF   | Swiss Francs                |
 | Currency.RUB   | Russian Rouble              |
 | Currency.PLN   | Polish Złoty                |
