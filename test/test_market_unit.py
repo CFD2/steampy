@@ -1,5 +1,4 @@
 import json
-from functools import partial
 from unittest import TestCase
 from unittest.mock import MagicMock
 
@@ -71,9 +70,9 @@ def make_listing_row(listingid='5001', market_hash_name='Item'):
 MISSING = object()
 
 
-def make_query_reply(rows=None, *, rows_key, total_key, **data):
+def make_query_reply(rows=None, **data):
     rows = [] if rows is None else rows
-    reply = {'eResult': 1, 'bMore': False, total_key: len(rows), rows_key: rows}
+    reply = {'eResult': 1, 'cTotal': len(rows), 'rgItems': rows}
     reply.update(data)
     for key, value in list(reply.items()):
         if value is MISSING:
@@ -81,13 +80,10 @@ def make_query_reply(rows=None, *, rows_key, total_key, **data):
     return {'data': reply}
 
 
-make_buy_orders_reply = partial(make_query_reply, rows_key='rgBuyOrders', total_key='cTotalBuyOrders')
-make_listings_reply = partial(make_query_reply, rows_key='rgListings', total_key='cTotalListings')
-
 MARKET_QUERY_METHODS = ('get_my_buy_orders', 'get_my_active_listings', 'get_my_pending_listings')
 
 
-def invalid_query_replies(make_reply, rows_key, total_key):
+def invalid_query_replies():
     return [
         ('status 302', DummyResponse(status_code=302)),
         ('status 500', DummyResponse(status_code=500)),
@@ -96,16 +92,17 @@ def invalid_query_replies(make_reply, rows_key, total_key):
         ('list body', DummyResponse(json_data=[])),
         ('no data', DummyResponse(json_data={})),
         ('data not dict', DummyResponse(json_data={'data': []})),
-        ('eResult 2', DummyResponse(json_data=make_reply(eResult=2))),
-        ('eResult missing', DummyResponse(json_data=make_reply(eResult=MISSING))),
-        ('bMore missing', DummyResponse(json_data=make_reply(bMore=MISSING))),
-        ('bMore string', DummyResponse(json_data=make_reply(bMore='true'))),
-        ('bMore int', DummyResponse(json_data=make_reply(bMore=1))),
-        (f'{rows_key} missing', DummyResponse(json_data=make_reply(**{rows_key: MISSING}))),
-        (f'{rows_key} null', DummyResponse(json_data=make_reply(**{rows_key: None}))),
-        (f'{total_key} missing', DummyResponse(json_data=make_reply(**{total_key: MISSING}))),
-        (f'{total_key} string', DummyResponse(json_data=make_reply(**{total_key: '1'}))),
-        (f'{total_key} bool', DummyResponse(json_data=make_reply(**{total_key: True}))),
+        ('eResult 2', DummyResponse(json_data=make_query_reply(eResult=2))),
+        ('eResult missing', DummyResponse(json_data=make_query_reply(eResult=MISSING))),
+        ('rgItems missing', DummyResponse(json_data=make_query_reply(rgItems=MISSING))),
+        ('rgItems null', DummyResponse(json_data=make_query_reply(rgItems=None))),
+        ('rgItems dict', DummyResponse(json_data=make_query_reply(rgItems={}))),
+        ('rgItems string', DummyResponse(json_data=make_query_reply(rgItems='x'))),
+        ('cTotal missing', DummyResponse(json_data=make_query_reply(cTotal=MISSING))),
+        ('cTotal string', DummyResponse(json_data=make_query_reply(cTotal='1'))),
+        ('cTotal float', DummyResponse(json_data=make_query_reply(cTotal=1.0))),
+        ('cTotal bool', DummyResponse(json_data=make_query_reply(cTotal=True))),
+        ('cTotal negative', DummyResponse(json_data=make_query_reply(cTotal=-1))),
     ]
 
 
@@ -114,6 +111,10 @@ def make_market(*responses):
     market.was_login_executed = True
     market._request = MagicMock(side_effect=list(responses))
     return market
+
+
+def sent_qps(market):
+    return [call.kwargs['params']['qp'] for call in market._request.call_args_list]
 
 
 class TestSteamMarketUnit(TestCase):
@@ -136,7 +137,7 @@ class TestSteamMarketUnit(TestCase):
             market.buy_item('AK-47', '1', 100, 10, GameOptions.CS, Currency.USD)
 
     def test_get_my_buy_orders_makes_one_request_with_expected_url_and_params(self):
-        market = make_market(DummyResponse(json_data=make_buy_orders_reply()))
+        market = make_market(DummyResponse(json_data=make_query_reply()))
 
         market.get_my_buy_orders()
 
@@ -149,7 +150,7 @@ class TestSteamMarketUnit(TestCase):
         )
 
     def test_get_my_active_listings_makes_one_request_with_expected_url_and_params(self):
-        market = make_market(DummyResponse(json_data=make_listings_reply()))
+        market = make_market(DummyResponse(json_data=make_query_reply()))
 
         market.get_my_active_listings()
 
@@ -162,7 +163,7 @@ class TestSteamMarketUnit(TestCase):
         )
 
     def test_get_my_pending_listings_makes_one_request_with_expected_url_and_params(self):
-        market = make_market(DummyResponse(json_data=make_listings_reply()))
+        market = make_market(DummyResponse(json_data=make_query_reply()))
 
         market.get_my_pending_listings()
 
@@ -176,7 +177,7 @@ class TestSteamMarketUnit(TestCase):
 
     def test_get_my_buy_orders_returns_order_dicts(self):
         rows = [make_order_row('1001'), make_order_row('1002'), make_order_row('1003')]
-        market = make_market(DummyResponse(json_data=make_buy_orders_reply(rows)))
+        market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
         result = market.get_my_buy_orders()
 
@@ -184,7 +185,7 @@ class TestSteamMarketUnit(TestCase):
 
     def test_get_my_buy_orders_keeps_partly_filled_quantities(self):
         row = make_order_row(quantity='10', quantity_remaining='4')
-        market = make_market(DummyResponse(json_data=make_buy_orders_reply([row])))
+        market = make_market(DummyResponse(json_data=make_query_reply([row])))
 
         result = market.get_my_buy_orders()
 
@@ -193,21 +194,25 @@ class TestSteamMarketUnit(TestCase):
 
     def test_market_query_returns_empty_list(self):
         cases = [
-            ('buy orders', 'get_my_buy_orders', make_buy_orders_reply()),
-            ('active listings', 'get_my_active_listings', make_listings_reply()),
-            ('pending listings', 'get_my_pending_listings', make_listings_reply()),
+            ('buy orders', 'get_my_buy_orders', '[0,50,true]'),
+            ('active listings', 'get_my_active_listings', '[0,50,{"bGetAllData":true,"category":"active"}]'),
+            (
+                'pending listings',
+                'get_my_pending_listings',
+                '[0,50,{"bGetAllData":true,"category":"pendingconfirmation"}]',
+            ),
         ]
-        for name, method, reply in cases:
+        for name, method, qp in cases:
             with self.subTest(name):
-                market = make_market(DummyResponse(json_data=reply))
+                market = make_market(DummyResponse(json_data=make_query_reply()))
                 self.assertEqual(getattr(market, method)(), [])
-                self.assertEqual(market._request.call_count, 1)
+                self.assertEqual(sent_qps(market), [qp])
 
     def test_market_query_copies_market_hash_name_into_asset(self):
         rows = [make_listing_row('5001', 'Alpha Item'), make_listing_row('5002', 'Beta Item')]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
-                market = make_market(DummyResponse(json_data=make_listings_reply(rows)))
+                market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
                 result = getattr(market, method)()
 
@@ -220,28 +225,35 @@ class TestSteamMarketUnit(TestCase):
                     self.assertIsInstance(listing['price'], str)
                     self.assertIsInstance(listing['fee'], str)
 
+    def test_get_my_buy_orders_reads_one_page(self):
+        for count in (50, 3):
+            with self.subTest(count):
+                rows = [make_order_row(i) for i in range(count)]
+                market = make_market(DummyResponse(json_data=make_query_reply(rows)))
+
+                result = market.get_my_buy_orders()
+
+                self.assertEqual(sent_qps(market), ['[0,50,true]'])
+                self.assertEqual(result, [row['order'] for row in rows])
+
     def test_get_my_buy_orders_pages_through_all_orders(self):
-        rows = [make_order_row(i) for i in range(78)]
+        rows = [make_order_row(i) for i in range(66)]
         pages = [
-            make_buy_orders_reply(rows[:50], bMore=True, cTotalBuyOrders=78),
-            make_buy_orders_reply(rows[50:75], bMore=True, cTotalBuyOrders=78),
-            make_buy_orders_reply(rows[75:], cTotalBuyOrders=78),
+            make_query_reply(rows[:50], cTotal=66),
+            make_query_reply(rows[50:], cTotal=66),
         ]
         market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
         result = market.get_my_buy_orders()
 
-        self.assertEqual(
-            [call.kwargs['params']['qp'] for call in market._request.call_args_list],
-            ['[0,50,true]', '[50,25,true]', '[75,25,true]'],
-        )
+        self.assertEqual(sent_qps(market), ['[0,50,true]', '[50,50,true]'])
         self.assertEqual(result, [row['order'] for row in rows])
 
     def test_market_query_pages_through_all_listings(self):
         rows = [make_listing_row(i) for i in range(52)]
         pages = [
-            make_listings_reply(rows[:50], bMore=True, cTotalListings=52),
-            make_listings_reply(rows[50:], cTotalListings=52),
+            make_query_reply(rows[:50], cTotal=52),
+            make_query_reply(rows[50:], cTotal=52),
         ]
         for method, category in (
             ('get_my_active_listings', 'active'),
@@ -253,44 +265,16 @@ class TestSteamMarketUnit(TestCase):
                 result = getattr(market, method)()
 
                 qp_options = f'{{"bGetAllData":true,"category":"{category}"}}'
-                self.assertEqual(
-                    [call.kwargs['params']['qp'] for call in market._request.call_args_list],
-                    [f'[0,50,{qp_options}]', f'[50,25,{qp_options}]'],
-                )
+                self.assertEqual(sent_qps(market), [f'[0,50,{qp_options}]', f'[50,50,{qp_options}]'])
                 self.assertEqual([listing['listingid'] for listing in result], [str(i) for i in range(52)])
 
-    def test_get_my_buy_orders_stops_on_b_more_false(self):
-        rows = [make_order_row(i) for i in range(50)]
-        market = make_market(DummyResponse(json_data=make_buy_orders_reply(rows)))
-
-        result = market.get_my_buy_orders()
-
-        self.assertEqual(len(result), 50)
-        self.assertEqual(market._request.call_count, 1)
-
-    def test_get_my_buy_orders_raises_on_empty_page_while_b_more_true(self):
-        cases = [
-            ('first page', [make_buy_orders_reply([], bMore=True)]),
-            (
-                'later page',
-                [
-                    make_buy_orders_reply([make_order_row(0)], bMore=True),
-                    make_buy_orders_reply([], bMore=True),
-                ],
-            ),
-        ]
-        for name, pages in cases:
-            with self.subTest(name):
-                market = make_market(*[DummyResponse(json_data=page) for page in pages])
-                with self.assertRaises(ApiException):
-                    market.get_my_buy_orders()
-
     def test_get_my_buy_orders_raises_when_later_page_fails(self):
-        first_page = DummyResponse(json_data=make_buy_orders_reply([make_order_row(0)], bMore=True))
+        rows = [make_order_row(i) for i in range(50)]
+        first_page = DummyResponse(json_data=make_query_reply(rows, cTotal=51))
         cases = [
             ('status 500', DummyResponse(status_code=500)),
             ('not json', DummyResponse(json_data=json.JSONDecodeError('bad', 'doc', 0))),
-            ('eResult 2', DummyResponse(json_data=make_buy_orders_reply(eResult=2))),
+            ('eResult 2', DummyResponse(json_data=make_query_reply(eResult=2))),
         ]
         for name, response in cases:
             with self.subTest(name):
@@ -300,12 +284,12 @@ class TestSteamMarketUnit(TestCase):
 
     def test_market_query_raises_for_invalid_reply(self):
         methods = [
-            ('buy orders', 'get_my_buy_orders', make_buy_orders_reply, 'rgBuyOrders', 'cTotalBuyOrders'),
-            ('active listings', 'get_my_active_listings', make_listings_reply, 'rgListings', 'cTotalListings'),
-            ('pending listings', 'get_my_pending_listings', make_listings_reply, 'rgListings', 'cTotalListings'),
+            ('buy orders', 'get_my_buy_orders'),
+            ('active listings', 'get_my_active_listings'),
+            ('pending listings', 'get_my_pending_listings'),
         ]
-        for label, method, make_reply, rows_key, total_key in methods:
-            for name, response in invalid_query_replies(make_reply, rows_key, total_key):
+        for label, method in methods:
+            for name, response in invalid_query_replies():
                 with self.subTest(f'{label}: {name}'):
                     market = make_market(response)
                     with self.assertRaises(ApiException):
@@ -327,40 +311,78 @@ class TestSteamMarketUnit(TestCase):
                 with self.assertRaises(TooManyRequests):
                     getattr(market, method)()
 
+        rows = [make_order_row(i) for i in range(50)]
         market = make_market(
-            DummyResponse(json_data=make_buy_orders_reply([make_order_row(0)], bMore=True)),
+            DummyResponse(json_data=make_query_reply(rows, cTotal=51)),
             DummyResponse(status_code=429),
         )
         with self.assertRaises(TooManyRequests):
             market.get_my_buy_orders()
 
-    def test_get_my_buy_orders_reads_later_page_without_total(self):
+    def test_get_my_buy_orders_raises_when_later_page_has_no_total(self):
         rows = [make_order_row(i) for i in range(51)]
         market = make_market(
-            DummyResponse(json_data=make_buy_orders_reply(rows[:50], bMore=True, cTotalBuyOrders=51)),
-            DummyResponse(json_data=make_buy_orders_reply(rows[50:], cTotalBuyOrders=MISSING)),
+            DummyResponse(json_data=make_query_reply(rows[:50], cTotal=51)),
+            DummyResponse(json_data=make_query_reply(rows[50:], cTotal=MISSING)),
         )
 
-        result = market.get_my_buy_orders()
+        with self.assertRaises(ApiException):
+            market.get_my_buy_orders()
 
-        self.assertEqual(len(result), 51)
+    def test_get_my_buy_orders_raises_when_later_page_total_differs(self):
+        rows = [make_order_row(i) for i in range(66)]
+        market = make_market(
+            DummyResponse(json_data=make_query_reply(rows[:50], cTotal=66)),
+            DummyResponse(json_data=make_query_reply(rows[50:], cTotal=67)),
+        )
+
+        with self.assertRaises(ApiException):
+            market.get_my_buy_orders()
+
+    def test_get_my_buy_orders_raises_when_a_page_is_short(self):
+        rows = [make_order_row(i) for i in range(150)]
+        market = make_market(
+            DummyResponse(json_data=make_query_reply(rows[:50], cTotal=150)),
+            DummyResponse(json_data=make_query_reply([], cTotal=150)),
+            DummyResponse(json_data=make_query_reply(rows[100:], cTotal=150)),
+        )
+
+        with self.assertRaises(ApiException):
+            market.get_my_buy_orders()
+
+        self.assertEqual(sent_qps(market), ['[0,50,true]', '[50,50,true]'])
 
     def test_market_query_raises_when_row_count_differs_from_total(self):
-        for label, method, make_reply, make_row, total_key in (
-            ('buy orders', 'get_my_buy_orders', make_buy_orders_reply, make_order_row, 'cTotalBuyOrders'),
-            ('active listings', 'get_my_active_listings', make_listings_reply, make_listing_row, 'cTotalListings'),
+        for method, make_row in (
+            ('get_my_buy_orders', make_order_row),
+            ('get_my_active_listings', make_listing_row),
         ):
-            for name, first_count, first_total, second_count, second_total in (
-                ('row skipped', 50, 60, 9, 59),
-                ('row repeated', 50, 60, 11, 61),
+            for name, pages in (
+                (
+                    'one page with too many rows',
+                    [make_query_reply([make_row(i) for i in range(3)], cTotal=2)],
+                ),
+                (
+                    'one page with too few rows',
+                    [make_query_reply([make_row(i) for i in range(2)], cTotal=3)],
+                ),
+                (
+                    'two pages with too few rows',
+                    [
+                        make_query_reply([make_row(i) for i in range(50)], cTotal=66),
+                        make_query_reply([make_row(i) for i in range(50, 60)], cTotal=66),
+                    ],
+                ),
+                (
+                    'two pages with too many rows',
+                    [
+                        make_query_reply([make_row(i) for i in range(50)], cTotal=60),
+                        make_query_reply([make_row(i) for i in range(50, 61)], cTotal=60),
+                    ],
+                ),
             ):
-                with self.subTest(f'{label}: {name}'):
-                    rows = [make_row(i) for i in range(first_count + second_count)]
-                    responses = [
-                        DummyResponse(json_data=make_reply(rows[:first_count], bMore=True, **{total_key: first_total})),
-                        DummyResponse(json_data=make_reply(rows[first_count:], **{total_key: second_total})),
-                    ]
-                    market = make_market(*responses)
+                with self.subTest(f'{method}: {name}'):
+                    market = make_market(*[DummyResponse(json_data=page) for page in pages])
                     with self.assertRaises(ApiException):
                         getattr(market, method)()
 
@@ -373,7 +395,7 @@ class TestSteamMarketUnit(TestCase):
         ]
         for name, order_row in cases:
             with self.subTest(name):
-                market = make_market(DummyResponse(json_data=make_buy_orders_reply([order_row])))
+                market = make_market(DummyResponse(json_data=make_query_reply([order_row])))
                 with self.assertRaises(ApiException):
                     market.get_my_buy_orders()
 
@@ -392,7 +414,7 @@ class TestSteamMarketUnit(TestCase):
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             for name, listing_row in cases:
                 with self.subTest(f'{method}: {name}'):
-                    market = make_market(DummyResponse(json_data=make_listings_reply([listing_row])))
+                    market = make_market(DummyResponse(json_data=make_query_reply([listing_row])))
                     with self.assertRaises(ApiException):
                         getattr(market, method)()
 
@@ -410,18 +432,18 @@ class TestSteamMarketUnit(TestCase):
             (
                 'eResult 2 with message',
                 'get_my_active_listings',
-                DummyResponse(json_data=make_listings_reply(eResult=2, message=marker)),
+                DummyResponse(json_data=make_query_reply(eResult=2, message=marker)),
             ),
             (
                 'order is marker',
                 'get_my_buy_orders',
-                DummyResponse(json_data=make_buy_orders_reply([{'order': marker}])),
+                DummyResponse(json_data=make_query_reply([{'order': marker}])),
             ),
             (
                 'description note',
                 'get_my_pending_listings',
                 DummyResponse(
-                    json_data=make_listings_reply(
+                    json_data=make_query_reply(
                         [{**row, 'description': {'market_hash_name': None, 'note': marker}}]
                     )
                 ),
