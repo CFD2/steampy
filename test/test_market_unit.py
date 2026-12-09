@@ -275,12 +275,12 @@ class TestSteamMarketUnit(TestCase):
                 self.assertNotIn(key, order)
 
     def test_market_query_copies_recent_price_and_market_low_into_listing(self):
-        rows = [
-            make_listing_row('5001', recent_price=7, recent_price_currency=20, market_low=3),
-            make_listing_row('5002', recent_price=11, recent_price_currency=3, market_low=9),
-        ]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
+                rows = [
+                    make_listing_row('5001', recent_price=7, recent_price_currency=20, market_low=3),
+                    make_listing_row('5002', recent_price=11, recent_price_currency=3, market_low=9),
+                ]
                 market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
                 result = getattr(market, method)()
@@ -292,12 +292,12 @@ class TestSteamMarketUnit(TestCase):
                 self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
 
     def test_market_query_reads_listing_rows_without_recent_price(self):
-        rows = [
-            make_listing_row('5001', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
-            make_listing_row('5002', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
-        ]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
+                rows = [
+                    make_listing_row('5001', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+                    make_listing_row('5002', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+                ]
                 market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
                 result = getattr(market, method)()
@@ -345,9 +345,9 @@ class TestSteamMarketUnit(TestCase):
                 self.assertEqual(sent_qps(market), [qp])
 
     def test_market_query_copies_market_hash_name_into_asset(self):
-        rows = [make_listing_row('5001', 'Alpha Item'), make_listing_row('5002', 'Beta Item')]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
+                rows = [make_listing_row('5001', 'Alpha Item'), make_listing_row('5002', 'Beta Item')]
                 market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
                 result = getattr(market, method)()
@@ -386,16 +386,16 @@ class TestSteamMarketUnit(TestCase):
         self.assertEqual(result, [row['order'] for row in rows])
 
     def test_market_query_pages_through_all_listings(self):
-        rows = [make_listing_row(i) for i in range(52)]
-        pages = [
-            make_query_reply(rows[:50], cTotal=52),
-            make_query_reply(rows[50:], cTotal=52),
-        ]
         for method, category in (
             ('get_my_active_listings', 'active'),
             ('get_my_pending_listings', 'pendingconfirmation'),
         ):
             with self.subTest(category):
+                rows = [make_listing_row(i) for i in range(52)]
+                pages = [
+                    make_query_reply(rows[:50], cTotal=52),
+                    make_query_reply(rows[50:], cTotal=52),
+                ]
                 market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
                 result = getattr(market, method)()
