@@ -285,3 +285,12 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added unit tests of `get_my_billing_info()` in `test/test_market_unit.py`, with made-up replies.
+
+## 16) Median and lowest listing in the Market reads (December 2026)
+
+### `steampy/market.py`
+- `get_my_buy_orders()` copies the row's `recent_price` and `recent_price_currency` into each order, and `get_my_active_listings()` and `get_my_pending_listings()` copy the row's `recent_price`, `recent_price_currency`, and `market_low` into each listing.
+- Both copy a field only when the row has it, and don't check the values.
+
+### Tests
+- Added unit tests in `test/test_market_unit.py` for rows with and without the fields, and fixed the buy order test whose expected dicts came from the input rows.
