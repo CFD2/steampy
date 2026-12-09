@@ -19,7 +19,10 @@ class DummyResponse:
         return self._json_data
 
 
-def make_order_row(buy_orderid='1001', recent_price=15, recent_price_currency=20, prices=True, **order_overrides):
+MISSING = object()
+
+
+def make_order_row(buy_orderid='1001', recent_price=15, recent_price_currency=20, **order_overrides):
     order = {
         'appid': 730,
         'hash_name': 'Item',
@@ -35,14 +38,15 @@ def make_order_row(buy_orderid='1001', recent_price=15, recent_price_currency=20
         'order': order,
         'description': {'appid': 730, 'market_hash_name': 'Item'},
     }
-    if prices:
+    if recent_price is not MISSING:
         row['recent_price'] = recent_price
+    if recent_price_currency is not MISSING:
         row['recent_price_currency'] = recent_price_currency
     return row
 
 
 def make_listing_row(
-    listingid='5001', market_hash_name='Item', recent_price=5, recent_price_currency=20, market_low=5, prices=True
+    listingid='5001', market_hash_name='Item', recent_price=5, recent_price_currency=20, market_low=5
 ):
     row = {
         'listing': {
@@ -66,14 +70,13 @@ def make_listing_row(
         'description': {'appid': 730, 'market_hash_name': market_hash_name},
         'asset': {},
     }
-    if prices:
+    if recent_price is not MISSING:
         row['recent_price'] = recent_price
+    if recent_price_currency is not MISSING:
         row['recent_price_currency'] = recent_price_currency
+    if market_low is not MISSING:
         row['market_low'] = market_low
     return row
-
-
-MISSING = object()
 
 
 def make_query_reply(rows=None, **data):
@@ -258,14 +261,17 @@ class TestSteamMarketUnit(TestCase):
         )
 
     def test_get_my_buy_orders_reads_rows_without_recent_price(self):
-        rows = [make_order_row('1001', prices=False), make_order_row('1002', prices=False)]
+        rows = [
+            make_order_row('1001', recent_price=MISSING, recent_price_currency=MISSING),
+            make_order_row('1002', recent_price=MISSING, recent_price_currency=MISSING),
+        ]
         market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
         result = market.get_my_buy_orders()
 
         self.assertEqual([order['buy_orderid'] for order in result], ['1001', '1002'])
         for order in result:
-            for key in ('recent_price', 'recent_price_currency', 'market_low'):
+            for key in ('recent_price', 'recent_price_currency'):
                 self.assertNotIn(key, order)
 
     def test_market_query_copies_recent_price_and_market_low_into_listing(self):
@@ -286,7 +292,10 @@ class TestSteamMarketUnit(TestCase):
                 self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
 
     def test_market_query_reads_listing_rows_without_recent_price(self):
-        rows = [make_listing_row('5001', prices=False), make_listing_row('5002', prices=False)]
+        rows = [
+            make_listing_row('5001', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+            make_listing_row('5002', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+        ]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
                 market = make_market(DummyResponse(json_data=make_query_reply(rows)))
@@ -297,6 +306,18 @@ class TestSteamMarketUnit(TestCase):
                 for listing in result:
                     for key in ('recent_price', 'recent_price_currency', 'market_low'):
                         self.assertNotIn(key, listing)
+
+    def test_get_my_active_listings_reads_rows_without_market_low(self):
+        row = make_listing_row('5001', market_low=MISSING)
+        market = make_market(DummyResponse(json_data=make_query_reply([row])))
+
+        result = market.get_my_active_listings()
+
+        self.assertEqual(
+            [(listing['recent_price'], listing['recent_price_currency']) for listing in result],
+            [(5, 20)],
+        )
+        self.assertNotIn('market_low', result[0])
 
     def test_get_my_buy_orders_keeps_partly_filled_quantities(self):
         row = make_order_row(quantity='10', quantity_remaining='4')

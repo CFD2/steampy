@@ -551,7 +551,7 @@ Each entry in `response['prices']` is a list, with first entry being date, secon
 
 Using `SteamClient.login` method is required before usage
 
-`get_my_buy_orders` returns the open buy orders. Each buy order gets the row's `recent_price` and `recent_price_currency`, and each listing gets the row's `recent_price`, `recent_price_currency`, and `market_low`, when Steam sends them; `recent_price` is the item's 24-hour median and `market_low` its lowest listing, both in cents, and steampy doesn't check the values. `get_my_active_listings` returns the listings that are for sale, and `get_my_pending_listings` returns the listings that wait for a mobile confirmation.
+`get_my_buy_orders` returns the open buy orders. `get_my_active_listings` returns the listings that are for sale, and `get_my_pending_listings` returns the listings that wait for a mobile confirmation. Each buy order also gets the row's `recent_price` and `recent_price_currency`, and each listing also gets `recent_price`, `recent_price_currency`, and `market_low`, when Steam sends them. `recent_price` is the item's 24-hour median and `market_low` its lowest listing, both in cents. steampy doesn't check the values.
 `get_my_billing_info` returns the `data` object of Steam's `QueryUserBillingInfo` Market action as Steam sends it, `success` and `wallet_info` included, without checking its values.
 
 Each method raises `ApiException` when the read fails or is incomplete, and `TooManyRequests` when Steam reports too many requests.
