@@ -19,7 +19,10 @@ class DummyResponse:
         return self._json_data
 
 
-def make_order_row(buy_orderid='1001', **order_overrides):
+MISSING = object()
+
+
+def make_order_row(buy_orderid='1001', recent_price=15, recent_price_currency=20, **order_overrides):
     order = {
         'appid': 730,
         'hash_name': 'Item',
@@ -31,16 +34,21 @@ def make_order_row(buy_orderid='1001', **order_overrides):
         'time_created': 1764000000,
     }
     order.update(order_overrides)
-    return {
+    row = {
         'order': order,
         'description': {'appid': 730, 'market_hash_name': 'Item'},
-        'recent_price': 15,
-        'recent_price_currency': 20,
     }
+    if recent_price is not MISSING:
+        row['recent_price'] = recent_price
+    if recent_price_currency is not MISSING:
+        row['recent_price_currency'] = recent_price_currency
+    return row
 
 
-def make_listing_row(listingid='5001', market_hash_name='Item'):
-    return {
+def make_listing_row(
+    listingid='5001', market_hash_name='Item', recent_price=5, recent_price_currency=20, market_low=5
+):
+    row = {
         'listing': {
             'listingid': str(listingid),
             'asset': {
@@ -61,13 +69,14 @@ def make_listing_row(listingid='5001', market_hash_name='Item'):
         },
         'description': {'appid': 730, 'market_hash_name': market_hash_name},
         'asset': {},
-        'recent_price': 5,
-        'recent_price_currency': 20,
-        'market_low': 5,
     }
-
-
-MISSING = object()
+    if recent_price is not MISSING:
+        row['recent_price'] = recent_price
+    if recent_price_currency is not MISSING:
+        row['recent_price_currency'] = recent_price_currency
+    if market_low is not MISSING:
+        row['market_low'] = market_low
+    return row
 
 
 def make_query_reply(rows=None, **data):
@@ -219,7 +228,96 @@ class TestSteamMarketUnit(TestCase):
 
         result = market.get_my_buy_orders()
 
-        self.assertEqual(result, [row['order'] for row in rows])
+        expected_order = {
+            'appid': 730,
+            'hash_name': 'Item',
+            'wallet_currency': 20,
+            'price': 12,
+            'quantity': '2',
+            'quantity_remaining': '2',
+            'time_created': 1764000000,
+            'recent_price': 15,
+            'recent_price_currency': 20,
+        }
+        expected = [
+            {**expected_order, 'buy_orderid': '1001'},
+            {**expected_order, 'buy_orderid': '1002'},
+            {**expected_order, 'buy_orderid': '1003'},
+        ]
+        self.assertEqual(result, expected)
+
+    def test_get_my_buy_orders_copies_recent_price_from_the_row(self):
+        rows = [
+            make_order_row('1001', recent_price=15, recent_price_currency=20),
+            make_order_row('1002', recent_price=35, recent_price_currency=3),
+        ]
+        market = make_market(DummyResponse(json_data=make_query_reply(rows)))
+
+        result = market.get_my_buy_orders()
+
+        self.assertEqual(
+            [(order['recent_price'], order['recent_price_currency']) for order in result],
+            [(15, 20), (35, 3)],
+        )
+
+    def test_get_my_buy_orders_reads_rows_without_recent_price(self):
+        rows = [
+            make_order_row('1001', recent_price=MISSING, recent_price_currency=MISSING),
+            make_order_row('1002', recent_price=MISSING, recent_price_currency=MISSING),
+        ]
+        market = make_market(DummyResponse(json_data=make_query_reply(rows)))
+
+        result = market.get_my_buy_orders()
+
+        self.assertEqual([order['buy_orderid'] for order in result], ['1001', '1002'])
+        for order in result:
+            for key in ('recent_price', 'recent_price_currency'):
+                self.assertNotIn(key, order)
+
+    def test_market_query_copies_recent_price_and_market_low_into_listing(self):
+        for method in ('get_my_active_listings', 'get_my_pending_listings'):
+            with self.subTest(method):
+                rows = [
+                    make_listing_row('5001', recent_price=7, recent_price_currency=20, market_low=3),
+                    make_listing_row('5002', recent_price=11, recent_price_currency=3, market_low=9),
+                ]
+                market = make_market(DummyResponse(json_data=make_query_reply(rows)))
+
+                result = getattr(market, method)()
+
+                self.assertEqual(
+                    [(listing['recent_price'], listing['recent_price_currency'], listing['market_low']) for listing in result],
+                    [(7, 20, 3), (11, 3, 9)],
+                )
+                self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
+
+    def test_market_query_reads_listing_rows_without_recent_price(self):
+        for method in ('get_my_active_listings', 'get_my_pending_listings'):
+            with self.subTest(method):
+                rows = [
+                    make_listing_row('5001', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+                    make_listing_row('5002', recent_price=MISSING, recent_price_currency=MISSING, market_low=MISSING),
+                ]
+                market = make_market(DummyResponse(json_data=make_query_reply(rows)))
+
+                result = getattr(market, method)()
+
+                self.assertEqual([listing['listingid'] for listing in result], ['5001', '5002'])
+                for listing in result:
+                    for key in ('recent_price', 'recent_price_currency', 'market_low'):
+                        self.assertNotIn(key, listing)
+
+    def test_get_my_active_listings_reads_rows_without_market_low(self):
+        row = make_listing_row('5001', market_low=MISSING)
+        market = make_market(DummyResponse(json_data=make_query_reply([row])))
+
+        result = market.get_my_active_listings()
+
+        self.assertEqual(
+            [(listing['recent_price'], listing['recent_price_currency']) for listing in result],
+            [(5, 20)],
+        )
+        self.assertNotIn('market_low', result[0])
 
     def test_get_my_buy_orders_keeps_partly_filled_quantities(self):
         row = make_order_row(quantity='10', quantity_remaining='4')
@@ -247,9 +345,9 @@ class TestSteamMarketUnit(TestCase):
                 self.assertEqual(sent_qps(market), [qp])
 
     def test_market_query_copies_market_hash_name_into_asset(self):
-        rows = [make_listing_row('5001', 'Alpha Item'), make_listing_row('5002', 'Beta Item')]
         for method in ('get_my_active_listings', 'get_my_pending_listings'):
             with self.subTest(method):
+                rows = [make_listing_row('5001', 'Alpha Item'), make_listing_row('5002', 'Beta Item')]
                 market = make_market(DummyResponse(json_data=make_query_reply(rows)))
 
                 result = getattr(market, method)()
@@ -288,16 +386,16 @@ class TestSteamMarketUnit(TestCase):
         self.assertEqual(result, [row['order'] for row in rows])
 
     def test_market_query_pages_through_all_listings(self):
-        rows = [make_listing_row(i) for i in range(52)]
-        pages = [
-            make_query_reply(rows[:50], cTotal=52),
-            make_query_reply(rows[50:], cTotal=52),
-        ]
         for method, category in (
             ('get_my_active_listings', 'active'),
             ('get_my_pending_listings', 'pendingconfirmation'),
         ):
             with self.subTest(category):
+                rows = [make_listing_row(i) for i in range(52)]
+                pages = [
+                    make_query_reply(rows[:50], cTotal=52),
+                    make_query_reply(rows[50:], cTotal=52),
+                ]
                 market = make_market(*[DummyResponse(json_data=page) for page in pages])
 
                 result = getattr(market, method)()

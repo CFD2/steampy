@@ -105,6 +105,7 @@ class SteamMarket:
             order = row.get('order') if isinstance(row, dict) else None
             if not isinstance(order, dict):
                 raise ApiException('QueryMyBuyOrders row has no order dict')
+            order.update({key: row[key] for key in ('recent_price', 'recent_price_currency') if key in row})
             orders.append(order)
         return orders
 
@@ -137,6 +138,9 @@ class SteamMarket:
             if not isinstance(description, dict) or not isinstance(description.get('market_hash_name'), str):
                 raise ApiException('QueryMyListings row has no market_hash_name string in description')
             asset['market_hash_name'] = description['market_hash_name']
+            listing.update(
+                {key: row[key] for key in ('recent_price', 'recent_price_currency', 'market_low') if key in row}
+            )
             listings.append(listing)
         return listings
 
