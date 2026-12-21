@@ -1,11 +1,19 @@
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import ClassVar
 
 
 @dataclass(frozen=True)
 class GameOptions:
     app_id: str
     context_id: str
+
+    STEAM: ClassVar['GameOptions']
+    DOTA2: ClassVar['GameOptions']
+    CS: ClassVar['GameOptions']
+    TF2: ClassVar['GameOptions']
+    PUBG: ClassVar['GameOptions']
+    RUST: ClassVar['GameOptions']
 
 
 GameOptions.STEAM = GameOptions('753', '6')
