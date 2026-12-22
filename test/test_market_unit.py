@@ -1,6 +1,6 @@
 import json
 from unittest import TestCase
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from steampy.exceptions import ApiException, LoginRequired, TooManyRequests
 from steampy.market import SteamMarket
@@ -622,6 +622,30 @@ class TestSteamMarketUnit(TestCase):
 
         self.assertIn('There was a problem with your order', str(context.exception))
         self.assertEqual(market._request.call_count, 1)
+
+    def test_create_sell_order_confirms_the_listing_of_the_same_game(self):
+        market = make_market(DummyResponse(json_data={'success': True, 'needs_mobile_confirmation': True}))
+        market._session_id = 'sid'
+        market._steam_guard = {'steamid': '1', 'identity_secret': 'aWRlbnRpdHk='}
+        conf = [{'id': '5', 'nonce': 'n5'}, {'id': '6', 'nonce': 'n6'}]
+        app_ids = {'5': 753, '6': 730}
+
+        def reply(method, url, **kwargs):
+            if url.endswith('/getlist'):
+                return DummyResponse(json_data={'success': 1, 'conf': conf})
+            if url.endswith('/ajaxop'):
+                return DummyResponse(json_data={'success': True})
+            details = {'id': '10', 'appid': app_ids[url.rsplit('/', 1)[1]], 'contextid': '2'}
+            return DummyResponse(json_data={'html': f"'confiteminfo', {json.dumps(details)}, UserYou"})
+
+        market._session.request = MagicMock(side_effect=reply)
+
+        with patch('steampy.confirmation.time.sleep'):
+            result = market.create_sell_order('10', GameOptions.CS, '100')
+
+        self.assertEqual(result, {'success': True})
+        params = market._session.request.call_args.kwargs['params']
+        self.assertEqual((params['cid'], params['ck']), ('6', 'n6'))
 
     def test_create_sell_order_without_confirm_returns_reply_and_skips_confirmation(self):
         reply = {'success': True, 'needs_mobile_confirmation': True}
