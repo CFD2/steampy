@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import requests
 from steampy.confirmation import Confirmation, ConfirmationExecutor
 from steampy.exceptions import ConfirmationExpected
+from steampy.models import GameOptions
 
 
 class TestConfirmationExecutorUnit(TestCase):
@@ -125,8 +126,15 @@ class TestAcceptMarketListingsUnit(TestCase):
 
 
 class TestSellListingMatch(TestCase):
-    def test_matches_app_id_as_text_or_number(self):
+    def test_matches_asset_app_and_context_ids(self):
         for app_id in ('730', 730):
             details = {'id': '10', 'appid': app_id, 'contextid': '2'}
-            self.assertTrue(ConfirmationExecutor._details_match_sell_listing(details, '10', 730, '2'))
-            self.assertFalse(ConfirmationExecutor._details_match_sell_listing(details, '10', 753, '2'))
+            self.assertTrue(ConfirmationExecutor._details_match_sell_listing(details, '10', GameOptions.CS))
+
+    def test_rejects_any_other_id(self):
+        details = {'id': '10', 'appid': 730, 'contextid': '2'}
+        for other in ({'id': '11'}, {'appid': 753}, {'contextid': '6'}):
+            self.assertFalse(
+                ConfirmationExecutor._details_match_sell_listing({**details, **other}, '10', GameOptions.CS)
+            )
+        self.assertFalse(ConfirmationExecutor._details_match_sell_listing({}, '10', GameOptions.CS))

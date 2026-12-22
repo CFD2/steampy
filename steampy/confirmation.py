@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from steampy import guard
 from steampy.exceptions import ConfirmationExpected
 from steampy.login import InvalidCredentials
-from steampy.models import DEFAULT_USER_AGENT
+from steampy.models import DEFAULT_USER_AGENT, GameOptions
 
 logger = logging.getLogger(__name__)
 
@@ -87,10 +87,10 @@ class ConfirmationExecutor:
         confirmation = self._select_trade_offer_confirmation(confirmations, trade_offer_id)
         return self._send_confirmation(confirmation)
 
-    def confirm_sell_listing(self, asset_id: str, app_id: int = None, context_id: str = None) -> dict:
+    def confirm_sell_listing(self, asset_id: str, game: GameOptions) -> dict:
         time.sleep(1)
         confirmations = self._get_confirmations()
-        confirmation = self._select_sell_listing_confirmation(confirmations, asset_id, app_id, context_id)
+        confirmation = self._select_sell_listing_confirmation(confirmations, asset_id, game)
         return self._send_confirmation(confirmation)
 
     def _send_confirmation(self, confirmation: Confirmation) -> dict:
@@ -190,28 +190,24 @@ class ConfirmationExecutor:
         raise ConfirmationExpected
 
     def _select_sell_listing_confirmation(
-        self,
-        confirmations: List[Confirmation],
-        asset_id: str,
-        app_id: int = None,
-        context_id: str = None,
+        self, confirmations: List[Confirmation], asset_id: str, game: GameOptions
     ) -> Confirmation:
         for confirmation in confirmations:
             confirmation_details = self._fetch_confirmation_details(confirmation)
             confirmation.details = confirmation_details or None
-            if self._details_match_sell_listing(confirmation_details, asset_id, app_id, context_id):
+            if self._details_match_sell_listing(confirmation_details, asset_id, game):
                 return confirmation
         raise ConfirmationExpected
 
     @staticmethod
-    def _details_match_sell_listing(details: dict, asset_id: str, app_id: int = None, context_id: str = None) -> bool:
+    def _details_match_sell_listing(details: dict, asset_id: str, game: GameOptions) -> bool:
         if not details:
             return False
         if str(details.get('id')) != str(asset_id):
             return False
-        if app_id is not None and str(details.get('appid')) != str(app_id):
+        if str(details.get('appid')) != str(game.app_id):
             return False
-        if context_id is not None and str(details.get('contextid')) != str(context_id):
+        if str(details.get('contextid')) != game.context_id:
             return False
         return True
 

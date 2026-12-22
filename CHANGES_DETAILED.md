@@ -294,3 +294,14 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added unit tests in `test/test_market_unit.py` for rows with and without the fields, and fixed the buy order test whose expected dicts came from the input rows.
+
+## 17) GameOptions as an enum (December 2026)
+
+### `steampy/models.py`
+- **Breaking:** `GameOptions` is an enum of its six games, and `app_id` is an `int`. `GameOptions(730)` replaces `GameOptions('730', '2')`, and an app id that isn't in the enum raises `ValueError`.
+
+### `steampy/confirmation.py`
+- **Breaking:** `confirm_sell_listing(...)` takes `game` instead of `app_id` and `context_id`.
+
+### Tests
+- Added unit tests of `GameOptions`, `Asset.to_dict()`, the inventory URL, and the match of a sell listing confirmation.

@@ -47,11 +47,11 @@ for item in inventory.values():
         item_amounts[item['market_name']] += 1
     else:
         item_amounts[item['market_name']] = 1
-print(f'Done obtaining inventory for the game: {game.name}')
+print(f'Done obtaining inventory for the game: {app_id}')
 
 
 # Dump all the info to inventory_(app_id)_(context_id).json file
 print('Saving information...')
 with open(f'inventory_{game.app_id}_{game.context_id}.json', 'w') as file:
     json.dump(item_amounts, file)
-print(f'Done! Saved to file: inventory_{game.app_id}_{game.context_id}.json')
+print(f'Done! Saved to file: {file.name}')
