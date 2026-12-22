@@ -628,7 +628,7 @@ class TestSteamMarketUnit(TestCase):
         market._session_id = 'sid'
         market._steam_guard = {'steamid': '1', 'identity_secret': 'aWRlbnRpdHk='}
         conf = [{'id': '5', 'nonce': 'n5'}, {'id': '6', 'nonce': 'n6'}]
-        app_ids = {'5': 753, '6': 730}
+        app_ids = {'5': 440, '6': 730}
 
         def reply(method, url, **kwargs):
             if url.endswith('/getlist'):
