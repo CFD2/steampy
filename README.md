@@ -504,8 +504,8 @@ market methods
 
 **fetch_price(item_hash_name: str, game: GameOptions, currency: str = Currency.USD) -> dict**
 
-Some games are predefined in `GameOptions` class, such as `GameOptions.DOTA2`, `GameOptions.CS` and `GameOptions.TF2,
-but `GameOptions` object can be constructed with custom parameters.
+`GameOptions` is an enum of the supported games, such as `GameOptions.DOTA2`, `GameOptions.CS` and `GameOptions.TF2`.
+`GameOptions(730)` returns `GameOptions.CS`. An app id that isn't in the enum raises `ValueError`.
 
 Currencies are defined in Currency class, [currently](https://github.com/bukson/steampy#currencies)
 

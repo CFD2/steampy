@@ -87,7 +87,7 @@ class ConfirmationExecutor:
         confirmation = self._select_trade_offer_confirmation(confirmations, trade_offer_id)
         return self._send_confirmation(confirmation)
 
-    def confirm_sell_listing(self, asset_id: str, app_id: str = None, context_id: str = None) -> dict:
+    def confirm_sell_listing(self, asset_id: str, app_id: int = None, context_id: str = None) -> dict:
         time.sleep(1)
         confirmations = self._get_confirmations()
         confirmation = self._select_sell_listing_confirmation(confirmations, asset_id, app_id, context_id)
@@ -193,7 +193,7 @@ class ConfirmationExecutor:
         self,
         confirmations: List[Confirmation],
         asset_id: str,
-        app_id: str = None,
+        app_id: int = None,
         context_id: str = None,
     ) -> Confirmation:
         for confirmation in confirmations:
@@ -204,7 +204,7 @@ class ConfirmationExecutor:
         raise ConfirmationExpected
 
     @staticmethod
-    def _details_match_sell_listing(details: dict, asset_id: str, app_id: str = None, context_id: str = None) -> bool:
+    def _details_match_sell_listing(details: dict, asset_id: str, app_id: int = None, context_id: str = None) -> bool:
         if not details:
             return False
         if str(details.get('id')) != str(asset_id):

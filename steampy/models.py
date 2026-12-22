@@ -1,27 +1,22 @@
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import ClassVar
 
 
-@dataclass(frozen=True)
-class GameOptions:
-    app_id: str
-    context_id: str
+class GameOptions(IntEnum):
+    STEAM = 753
+    DOTA2 = 570
+    CS = 730
+    TF2 = 440
+    PUBG = 578080
+    RUST = 252490
 
-    STEAM: ClassVar['GameOptions']
-    DOTA2: ClassVar['GameOptions']
-    CS: ClassVar['GameOptions']
-    TF2: ClassVar['GameOptions']
-    PUBG: ClassVar['GameOptions']
-    RUST: ClassVar['GameOptions']
+    @property
+    def app_id(self) -> int:
+        return self.value
 
-
-GameOptions.STEAM = GameOptions('753', '6')
-GameOptions.DOTA2 = GameOptions('570', '2')
-GameOptions.CS = GameOptions('730', '2')
-GameOptions.TF2 = GameOptions('440', '2')
-GameOptions.PUBG = GameOptions('578080', '2')
-GameOptions.RUST = GameOptions('252490', '2')
+    @property
+    def context_id(self) -> str:
+        return '6' if self is GameOptions.STEAM else '2'
 
 
 @dataclass(frozen=True)
@@ -32,7 +27,7 @@ class Asset:
 
     def to_dict(self) -> dict:
         return {
-            'appid': int(self.game.app_id),
+            'appid': self.game.app_id,
             'contextid': self.game.context_id,
             'amount': self.amount,
             'assetid': self.asset_id,

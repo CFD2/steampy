@@ -470,7 +470,7 @@ class SteamClient:
     def get_partner_inventory(
         self, partner_steam_id: str, game: GameOptions, merge: bool = True, count: int = 1000
     ) -> dict:
-        url = '/'.join((SteamUrl.COMMUNITY_URL, 'inventory', partner_steam_id, game.app_id, game.context_id))
+        url = '/'.join((SteamUrl.COMMUNITY_URL, 'inventory', partner_steam_id, str(game.app_id), game.context_id))
         params = {'l': 'english', 'count': count}
 
         full_response = self._request('GET', url, params=params)

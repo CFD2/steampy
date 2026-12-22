@@ -9,7 +9,7 @@ from requests.exceptions import RequestException
 from steampy.client import SteamClient
 from steampy.exceptions import ApiException
 from steampy.login import InvalidCredentials
-from steampy.models import TradeOfferState
+from steampy.models import GameOptions, TradeOfferState
 from steampy.utils import account_id_to_steam_id
 
 
@@ -219,6 +219,18 @@ class TestSteamClientUnit(TestCase):
         client.login()
 
         mocked_executor.login.assert_called_once()
+
+    def test_get_partner_inventory_puts_app_and_context_ids_in_url(self):
+        client = SteamClient('api-key')
+        client.was_login_executed = True
+        client._request = MagicMock(return_value=DummyResponse(json_data={'success': 1}))
+
+        client.get_partner_inventory('76561198000000000', GameOptions.STEAM, merge=False)
+
+        self.assertEqual(
+            client._request.call_args.args[1],
+            'https://steamcommunity.com/inventory/76561198000000000/753/6',
+        )
 
     def test_filter_non_active_offers_keeps_only_active(self):
         payload = {

@@ -122,3 +122,11 @@ class TestAcceptMarketListingsUnit(TestCase):
 
         with self.assertRaises(ConfirmationExpected):
             executor.accept_market_listing_confirmations()
+
+
+class TestSellListingMatch(TestCase):
+    def test_matches_app_id_as_text_or_number(self):
+        for app_id in ('730', 730):
+            details = {'id': '10', 'appid': app_id, 'contextid': '2'}
+            self.assertTrue(ConfirmationExecutor._details_match_sell_listing(details, '10', 730, '2'))
+            self.assertFalse(ConfirmationExecutor._details_match_sell_listing(details, '10', 753, '2'))
