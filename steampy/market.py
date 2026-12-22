@@ -334,7 +334,7 @@ class SteamMarket:
         return ConfirmationExecutor(self._steam_guard['identity_secret'], self._steam_guard['steamid'], self._session)
 
     def _confirm_sell_listing(self, asset_id: str, game: GameOptions) -> dict:
-        return self._confirmation_executor().confirm_sell_listing(asset_id, game.app_id, game.context_id)
+        return self._confirmation_executor().confirm_sell_listing(asset_id, game)
 
     @login_required
     def accept_market_listing_confirmations(self) -> bool:
