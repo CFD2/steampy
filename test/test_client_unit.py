@@ -9,7 +9,7 @@ from requests.exceptions import RequestException
 from steampy.client import SteamClient
 from steampy.exceptions import ApiException
 from steampy.login import InvalidCredentials
-from steampy.models import GameOptions, TradeOfferState
+from steampy.models import Asset, GameOptions, TradeOfferState
 from steampy.utils import account_id_to_steam_id
 
 
@@ -398,6 +398,47 @@ class TestSteamClientUnit(TestCase):
             },
             headers={'Referer': 'https://steamcommunity.com/tradeoffer/456'},
         )
+
+    def test_offers_send_the_partner_referer_and_token(self):
+        referer = 'https://steamcommunity.com/tradeoffer/new/'
+        cases = (
+            ('make_offer', account_id_to_steam_id('123'), f'{referer}?partner=123', {}),
+            ('make_offer_with_url', f'{referer}?partner=123&token=abc', referer, {'trade_offer_access_token': 'abc'}),
+        )
+        for method, partner, expected_referer, create_params in cases:
+            with self.subTest(method):
+                client = SteamClient('api-key')
+                client.was_login_executed = True
+                client._session.cookies.set('sessionid', 'sid', domain='steamcommunity.com', path='/')
+                reply = {'tradeofferid': '456', 'needs_mobile_confirmation': True}
+                client._request = MagicMock(return_value=DummyResponse(json_data=reply))
+                client._confirm_transaction = MagicMock(return_value={'success': True})
+
+                response = getattr(client, method)([Asset('10', GameOptions.CS)], [], partner, 'hi')
+
+                self.assertEqual(response, {**reply, 'success': True})
+                client._confirm_transaction.assert_called_once_with('456')
+                client._request.assert_called_once()
+                call = client._request.call_args
+                self.assertEqual(call.args, ('POST', f'{referer}send'))
+                self.assertEqual(
+                    call.kwargs['headers'], {'Referer': expected_referer, 'Origin': 'https://steamcommunity.com'}
+                )
+                data = call.kwargs['data']
+                offer = json.loads(data.pop('json_tradeoffer'))
+                self.assertEqual([asset['assetid'] for asset in offer['me']['assets']], ['10'])
+                self.assertEqual(offer['them']['assets'], [])
+                self.assertEqual(json.loads(data.pop('trade_offer_create_params')), create_params)
+                self.assertEqual(
+                    data,
+                    {
+                        'sessionid': 'sid',
+                        'serverid': 1,
+                        'partner': account_id_to_steam_id('123'),
+                        'tradeoffermessage': 'hi',
+                        'captcha': '',
+                    },
+                )
 
     def test_request_retries_network_errors_then_succeeds(self):
         client = SteamClient('api-key')
