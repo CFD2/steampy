@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from steampy import guard
 from steampy.exceptions import ConfirmationExpected
 from steampy.login import InvalidCredentials
-from steampy.models import DEFAULT_USER_AGENT, GameOptions
+from steampy.models import DEFAULT_USER_AGENT, GameOptions, SteamUrl
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ class Tag(enum.Enum):
 
 
 class ConfirmationExecutor:
-    CONF_URL = 'https://steamcommunity.com/mobileconf'
+    CONF_URL = f'{SteamUrl.COMMUNITY_URL}/mobileconf'
     ITEM_INFO_RE = re.compile(r"'confiteminfo', (?P<item_info>.+), UserYou")
     REQUEST_TIMEOUT_SECONDS = 20
     NETWORK_RETRIES = 3

@@ -133,6 +133,13 @@ def make_market(*responses):
     return market
 
 
+def make_sell_market(reply):
+    market = make_market(DummyResponse(json_data=reply))
+    market._session_id = 'sid'
+    market._steam_guard = {'steamid': '1', 'identity_secret': 'aWRlbnRpdHk='}
+    return market
+
+
 def sent_qps(market):
     return [call.kwargs['params']['qp'] for call in market._request.call_args_list]
 
@@ -624,9 +631,7 @@ class TestSteamMarketUnit(TestCase):
         self.assertEqual(market._request.call_count, 1)
 
     def test_create_sell_order_confirms_the_listing_of_the_same_game(self):
-        market = make_market(DummyResponse(json_data={'success': True, 'needs_mobile_confirmation': True}))
-        market._session_id = 'sid'
-        market._steam_guard = {'steamid': '1', 'identity_secret': 'aWRlbnRpdHk='}
+        market = make_sell_market({'success': True, 'needs_mobile_confirmation': True})
         conf = [{'id': '5', 'nonce': 'n5'}, {'id': '6', 'nonce': 'n6'}]
         app_ids = {'5': 440, '6': 730}
 
@@ -649,9 +654,7 @@ class TestSteamMarketUnit(TestCase):
 
     def test_create_sell_order_without_confirm_returns_reply_and_skips_confirmation(self):
         reply = {'success': True, 'needs_mobile_confirmation': True}
-        market = make_market(DummyResponse(json_data=reply))
-        market._session_id = 'sid'
-        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        market = make_sell_market(reply)
         market._confirm_sell_listing = MagicMock()
 
         result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
@@ -662,9 +665,7 @@ class TestSteamMarketUnit(TestCase):
 
     def test_create_sell_order_without_confirm_treats_pending_confirmation_as_success(self):
         reply = {'success': False, 'message': 'The listing is pending confirmation'}
-        market = make_market(DummyResponse(json_data=reply))
-        market._session_id = 'sid'
-        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        market = make_sell_market(reply)
         market._confirm_sell_listing = MagicMock()
 
         result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
@@ -675,9 +676,7 @@ class TestSteamMarketUnit(TestCase):
 
     def test_create_sell_order_without_confirm_keeps_plain_failure(self):
         reply = {'success': False, 'message': 'Some other error'}
-        market = make_market(DummyResponse(json_data=reply))
-        market._session_id = 'sid'
-        market._steam_guard = {'steamid': '1', 'identity_secret': 'x'}
+        market = make_sell_market(reply)
 
         result = market.create_sell_order('10', GameOptions.CS, '100', confirm=False)
 

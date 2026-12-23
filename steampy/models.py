@@ -105,11 +105,4 @@ class SteamUrl:
     LOGIN_URL = 'https://login.steampowered.com'
 
 
-class Endpoints:
-    CHAT_LOGIN = f'{SteamUrl.API_URL}/ISteamWebUserPresenceOAuth/Logon/v1'
-    SEND_MESSAGE = f'{SteamUrl.API_URL}/ISteamWebUserPresenceOAuth/Message/v1'
-    CHAT_LOGOUT = f'{SteamUrl.API_URL}/ISteamWebUserPresenceOAuth/Logoff/v1'
-    CHAT_POLL = f'{SteamUrl.API_URL}/ISteamWebUserPresenceOAuth/Poll/v1'
-
-
 DEFAULT_USER_AGENT = 'Steam/3.9.7 (iPhone; iOS 18.5; Scale/3.00)'
