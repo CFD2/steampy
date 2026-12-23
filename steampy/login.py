@@ -2,26 +2,21 @@ from base64 import b64encode
 from http import HTTPStatus
 import logging
 import re
-import time
 from typing import Dict, Optional
 
 from requests import Response, Session
-from requests.exceptions import RequestException
 from rsa import PublicKey, encrypt
 
 from steampy import guard
 from steampy.exceptions import ApiException, CaptchaRequired, InvalidCredentials
 from steampy.models import DEFAULT_USER_AGENT, SteamUrl
-from steampy.utils import create_cookie
+from steampy.utils import create_cookie, request_with_retries
 
 logger = logging.getLogger(__name__)
 
 
 class LoginExecutor:
-    REQUEST_TIMEOUT_SECONDS = 20
     MAX_RSA_ATTEMPTS = 5
-    NETWORK_RETRIES = 3
-    RETRY_BACKOFF_SECONDS = 1
 
     def __init__(
         self,
@@ -39,30 +34,7 @@ class LoginExecutor:
         self.refresh_token = refresh_token or ''
 
     def _request(self, method: str, url: str, **kwargs) -> Response:
-        kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
-        last_exc = None
-        for attempt in range(1, self.NETWORK_RETRIES + 1):
-            try:
-                return self.session.request(method=method.upper(), url=url, **kwargs)
-            except RequestException as exc:
-                last_exc = exc
-                if attempt == self.NETWORK_RETRIES:
-                    break
-                wait_seconds = self.RETRY_BACKOFF_SECONDS * attempt
-                logger.warning(
-                    '%s | Network error for %s %s (attempt %s/%s): %s. Retrying in %ss',
-                    self.username,
-                    method.upper(),
-                    url,
-                    attempt,
-                    self.NETWORK_RETRIES,
-                    exc,
-                    wait_seconds,
-                )
-                time.sleep(wait_seconds)
-        raise ApiException(
-            f'HTTP request failed after {self.NETWORK_RETRIES} attempts: {method.upper()} {url}. {last_exc}'
-        ) from last_exc
+        return request_with_retries(self.session, method, url, **kwargs)
 
     def _api_call(self, method: str, service: str, endpoint: str, version: str = 'v1', params: dict = None) -> Response:
         url = '/'.join((SteamUrl.API_URL, service, endpoint, version))
@@ -78,15 +50,13 @@ class LoginExecutor:
         try:
             return response.json()
         except ValueError as exc:
-            preview = response.text[:300].replace('\n', ' ')
-            raise ApiException(f'Invalid JSON during {context}. Status: {response.status_code}. Body: {preview}') from exc
+            raise ApiException(f'Invalid JSON during {context}. Status: {response.status_code}') from exc
 
     def _has_credentials_login_data(self) -> bool:
         return all((self.username, self.password, self.shared_secret))
 
     def _print_step(self, message: str) -> None:
-        account_label = self.username or '<no-username>'
-        print(f'[steampy][login] {account_label} | {message}')
+        print(f'[steampy][login] {message}')
 
     def _clear_auth_cookies(self) -> None:
         auth_cookie_names = {'sessionid', 'steamLoginSecure', 'steamRefresh_steam', 'steamCountry', 'steamRememberLogin'}
@@ -110,7 +80,7 @@ class LoginExecutor:
         if self.refresh_token:
             if self.refresh_session():
                 self._print_step('Session restored via refresh token')
-                logger.info('%s | Session restored via refresh token', self.username)
+                logger.info('Session restored via refresh token')
                 return self.session
             if not self._has_credentials_login_data():
                 self._print_step('Refresh login failed and credentials are missing')
@@ -146,7 +116,7 @@ class LoginExecutor:
         return self.session
 
     def refresh_session(self) -> bool:
-        logger.info('%s | Trying to refresh session with refresh token', self.username)
+        logger.info('Trying to refresh session with refresh token')
         self._print_step('Refresh token found, trying refresh login first')
         has_session_cookie = bool(self._resolve_sessionid_cookie())
         refresh_attempts = [True, False] if has_session_cookie else [False]
@@ -168,7 +138,7 @@ class LoginExecutor:
                     f'Refresh transport succeeded via {attempt_label}, but session is not authenticated'
                 )
             except ApiException as exc:
-                logger.warning('%s | Session refresh failed via %s: %s', self.username, attempt_label, exc)
+                logger.warning('Session refresh failed via %s: %s', attempt_label, exc)
                 self._print_step(f'Refresh failed via {attempt_label}: {exc}')
 
         self._print_step('Refresh flow failed, credentials login is required')
@@ -280,7 +250,7 @@ class LoginExecutor:
         response_data = payload.get('response', {})
         refresh_token = response_data.get('refresh_token')
         if not refresh_token:
-            raise InvalidCredentials(f'Steam did not return refresh token during login. Response: {payload}')
+            raise InvalidCredentials('Steam did not return refresh token during login')
         self.refresh_token = refresh_token
         self._print_step('Received new refresh token from Steam')
 

@@ -1,12 +1,12 @@
 import traceback
 from decimal import Decimal
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 from requests.exceptions import RequestException
 
 from steampy import utils
-from steampy.exceptions import ProxyConnectionError
+from steampy.exceptions import ApiException, ProxyConnectionError
 
 
 class TestUtils(TestCase):
@@ -57,6 +57,17 @@ class TestUtils(TestCase):
         self.assertEqual(utils.calculate_net_price(Decimal('0.03'), publisher_fee, steam_fee), Decimal('0.01'))
         self.assertEqual(utils.calculate_net_price(Decimal('0.12'), publisher_fee, steam_fee), Decimal('0.10'))
         self.assertEqual(utils.calculate_net_price(Decimal('115'), publisher_fee, steam_fee), Decimal('100'))
+
+    @patch('steampy.utils.time.sleep')
+    def test_request_with_retries_makes_three_attempts(self, sleep):
+        session = MagicMock()
+        session.request.side_effect = RequestException('p')
+        with self.assertRaises(ApiException):
+            utils.request_with_retries(session, 'post', 'http://127.0.0.1')
+        self.assertEqual(
+            session.request.call_args_list, [call(method='POST', url='http://127.0.0.1', timeout=20)] * 3
+        )
+        self.assertEqual(sleep.call_args_list, [call(1), call(2)])
 
     @patch('steampy.utils.time.sleep')
     @patch('steampy.utils.requests.get')

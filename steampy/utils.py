@@ -1,6 +1,7 @@
 import os
 import copy
 import json
+import logging
 import math
 import struct
 import time
@@ -16,6 +17,10 @@ from requests.structures import CaseInsensitiveDict
 
 from steampy.models import DEFAULT_USER_AGENT, GameOptions, SteamUrl
 from steampy.exceptions import ApiException, ProxyConnectionError, LoginRequired
+
+logger = logging.getLogger(__name__)
+
+NETWORK_ATTEMPTS = 3
 
 
 def login_required(func):
@@ -215,6 +220,30 @@ class Credentials:
         self.login = login
         self.password = password
         self.api_key = api_key
+
+
+def request_with_retries(
+    session: requests.Session,
+    method: str,
+    url: str,
+    attempts: int = NETWORK_ATTEMPTS,
+    error_class: type = ApiException,
+    **kwargs,
+) -> requests.Response:
+    method = method.upper()
+    kwargs.setdefault('timeout', 20)
+    error_name = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return session.request(method=method, url=url, **kwargs)
+        except RequestException as exc:
+            error_name = type(exc).__name__
+        if attempt < attempts:
+            logger.warning(
+                'Network error for %s (attempt %s/%s): %s. Retrying in %ss', method, attempt, attempts, error_name, attempt
+            )
+            time.sleep(attempt)
+    raise error_class(f'Network error for {method} after {attempts} attempt(s): {error_name}')
 
 
 def ping_proxy(proxies: dict):
