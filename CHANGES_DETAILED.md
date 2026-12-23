@@ -340,7 +340,7 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### `steampy/client.py` and `steampy/login.py`
 - The login messages no longer show the account name or the Steam ID.
-- The login errors no longer quote Steam's reply, and the `get_profile(...)` error no longer shows the Steam ID.
+- The login errors no longer quote Steam's reply, and the `get_profile(...)` error for a missing profile no longer shows the Steam ID.
 
 ### Tests
 - Added `test/test_private_log_unit.py`, and a unit test of the attempts, waits, and timeout of `request_with_retries(...)`.
