@@ -332,10 +332,10 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 ### Tests
 - Added unit tests that a client request goes through `session`, and that the `ping_proxy(...)` error doesn't show the proxy password.
 
-## 20) No Steam ID, confirmation key, or account name in the output (December 2026)
+## 20) Network errors and login messages without account data (December 2026)
 
 ### `steampy/utils.py`
-- Added `request_with_retries(...)`, the one retry loop behind every `_request(...)`. Its warnings and its error name only the type of the network error, because the address can hold the Steam ID, the confirmation key, and the account name. The error has no chained exception.
+- Added `request_with_retries(...)`, the one retry loop behind every `_request(...)`. Its warnings and its error name only the HTTP method and the type of the network error, because the address can hold the Steam ID, the confirmation key, and the account name. The error has no chained exception.
 - **Breaking:** removed the `REQUEST_TIMEOUT_SECONDS`, `NETWORK_RETRIES`, and `RETRY_BACKOFF_SECONDS` class constants. The values stay the same.
 
 ### `steampy/client.py` and `steampy/login.py`
@@ -343,4 +343,4 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 - The login errors no longer quote Steam's reply, and the `get_profile(...)` error no longer shows the Steam ID.
 
 ### Tests
-- Added `test/test_private_log_unit.py`.
+- Added `test/test_private_log_unit.py`, and a unit test of the attempts, waits, and timeout of `request_with_retries(...)`.

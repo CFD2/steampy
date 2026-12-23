@@ -14,7 +14,7 @@ from steampy import guard
 from steampy.exceptions import ConfirmationExpected
 from steampy.login import InvalidCredentials
 from steampy.models import DEFAULT_USER_AGENT, GameOptions, SteamUrl
-from steampy.utils import request_with_retries
+from steampy.utils import NETWORK_ATTEMPTS, request_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +57,10 @@ class ConfirmationExecutor:
         self._session = session
         self._session.headers['User-Agent'] = DEFAULT_USER_AGENT
 
-    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
-        return request_with_retries(self._session, method, url, error_class=ConfirmationExpected, **kwargs)
+    def _request(self, method: str, url: str, attempts: int = NETWORK_ATTEMPTS, **kwargs) -> requests.Response:
+        return request_with_retries(
+            self._session, method, url, attempts=attempts, error_class=ConfirmationExpected, **kwargs
+        )
 
     def send_trade_allow_request(self, trade_offer_id: str) -> dict:
         confirmations = self._get_confirmations()
@@ -110,7 +112,7 @@ class ConfirmationExecutor:
             raise last_error
         raise ConfirmationExpected('Unable to fetch mobile confirmations')
 
-    def _fetch_confirmations_page(self, tag: str, attempts: int = 3) -> dict:
+    def _fetch_confirmations_page(self, tag: str, attempts: int = NETWORK_ATTEMPTS) -> dict:
         params = self._create_confirmation_params(tag)
         response = self._request('GET', f'{self.CONF_URL}/getlist', attempts=attempts, params=params)
         if 'Steam Guard Mobile Authenticator is providing incorrect Steam Guard codes.' in response.text:
