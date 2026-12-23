@@ -214,7 +214,7 @@ class TestSteamMarketUnit(TestCase):
         )
 
     def test_get_my_wallet_price_values_returns_values(self):
-        reply = make_billing_reply(wallet_market_minimum='3', wallet_currency_increment='5')
+        reply = make_billing_reply(wallet_currency='20', wallet_market_minimum='3', wallet_currency_increment='5')
         market = make_market(DummyResponse(json_data=reply))
 
         self.assertEqual(
