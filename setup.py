@@ -1,9 +1,4 @@
-import sys
-
 from setuptools import find_packages, setup
-
-if sys.version_info < (3, 8):
-    sys.exit('Python < 3.8 is not supported')
 
 version = '1.1.2'
 
@@ -11,6 +6,7 @@ setup(
     name='steampy',
     packages=find_packages(include=['steampy', 'steampy.*']),
     version=version,
+    python_requires='>=3.14',
     description='A Steam lib for trade automation',
     author='Michał Bukowski',
     author_email='gigibukson@gmail.com',

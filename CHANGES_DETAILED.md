@@ -360,3 +360,11 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added `test/test_price_math_unit.py`, and unit tests of the two Market methods with made-up replies.
+
+## 22) Python 3.14 or later (December 2026)
+
+### `setup.py`
+- **Breaking:** the package requires Python 3.14 or later. `python_requires` replaces the version check, so pip refuses an older Python.
+
+### `.github/workflows/pythonpr.yml`
+- The tests run on Python 3.14.
