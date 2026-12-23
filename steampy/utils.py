@@ -219,7 +219,7 @@ class Credentials:
 
 def ping_proxy(proxies: dict):
     attempts = 3
-    last_exc = None
+    error_name = None
     for attempt in range(1, attempts + 1):
         try:
             requests.get(
@@ -229,14 +229,12 @@ def ping_proxy(proxies: dict):
                 headers={'User-Agent': DEFAULT_USER_AGENT},
             )
             return True
-        except RequestException as exc:
-            last_exc = exc
+        except (RequestException, ValueError) as exc:
+            error_name = type(exc).__name__
             if attempt == attempts:
                 break
             time.sleep(attempt)
-    raise ProxyConnectionError(
-        f'Proxy not working for steamcommunity.com after {attempts} attempts. proxies={proxies}. error={last_exc}'
-    ) from last_exc
+    raise ProxyConnectionError(f'Proxy not working for steamcommunity.com after {attempts} attempts: {error_name}')
 
 
 def create_cookie(name: str, cookie: str, domain: str) -> dict:

@@ -1,3 +1,4 @@
+import traceback
 from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import patch
@@ -67,3 +68,11 @@ class TestUtils(TestCase):
         ]
         with self.assertRaises(ProxyConnectionError):
             utils.ping_proxy({'http': 'http://127.0.0.1:8080'})
+
+    @patch('steampy.utils.time.sleep')
+    def test_ping_proxy_error_hides_the_proxy_password(self, _):
+        for proxy in ('http://user:secret@127.0.0.1:99999', 'socks9://user:secret@127.0.0.1:1'):
+            with self.subTest(proxy=proxy):
+                with self.assertRaises(ProxyConnectionError) as raised:
+                    utils.ping_proxy({'http': proxy, 'https': proxy})
+                self.assertNotIn('secret', ''.join(traceback.format_exception(None, raised.exception, None)))
