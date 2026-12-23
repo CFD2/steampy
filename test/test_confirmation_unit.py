@@ -33,12 +33,16 @@ class TestConfirmationExecutorUnit(TestCase):
         executor._send_confirmation.assert_not_called()
 
 
+def new_executor(session):
+    return ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+
+
 def make_executor(conf_list, reply=None, status_code=200):
     session = MagicMock()
     response = MagicMock(status_code=status_code)
     response.json.return_value = reply if reply is not None else {'success': True}
     session.request.return_value = response
-    executor = ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+    executor = new_executor(session)
     executor._fetch_confirmations_page = MagicMock(return_value={'conf': conf_list})
     return executor, session
 
@@ -102,7 +106,7 @@ class TestAcceptMarketListingsUnit(TestCase):
     def test_check_confirmation_auth_network_error_raises_after_one_request(self):
         session = MagicMock()
         session.request.side_effect = requests.ConnectionError('boom')
-        executor = ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+        executor = new_executor(session)
 
         with patch('steampy.confirmation.time.sleep') as sleep, self.assertRaises(ConfirmationExpected):
             executor.check_confirmation_auth()
@@ -112,7 +116,7 @@ class TestAcceptMarketListingsUnit(TestCase):
     def test_fetch_confirmations_page_default_makes_three_attempts(self):
         session = MagicMock()
         session.request.side_effect = requests.ConnectionError('boom')
-        executor = ConfirmationExecutor('aWRlbnRpdHk=', '76561190000000000', session)
+        executor = new_executor(session)
 
         with patch('steampy.confirmation.time.sleep'), self.assertRaises(ConfirmationExpected):
             executor._fetch_confirmations_page('conf')
