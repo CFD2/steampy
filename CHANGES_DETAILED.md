@@ -344,3 +344,27 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added `test/test_private_log_unit.py`, and a unit test of the attempts, waits, and timeout of `request_with_retries(...)`.
+
+## 21) Market price math (December 2026)
+
+### `steampy/price_math.py`
+- Added `PriceMath`, `Fee`, and `WalletPriceValues`: the price and fee math of Steam's sell dialog, in cents, with the Market minimum, the price step, and the fee caps.
+
+### `steampy/market.py`
+- Added `get_my_wallet_price_values()`, which reads and checks the wallet's currency, Market minimum, and price step.
+- Added `get_price_math(...)`, which reads and checks a game's fees from `GET /market/ajaxfeestructure/`.
+- **Breaking:** removed `get_my_billing_info()`. `get_my_wallet_price_values()` sends the same request and raises `ApiException` for values that aren't valid.
+
+### `steampy/utils.py`
+- **Breaking:** removed `calculate_gross_price(...)` and `calculate_net_price(...)`. They ignored fee caps and price steps, and `calculate_net_price(...)` could return an amount whose buyer price is above the given price. `PriceMath` replaces them.
+
+### Tests
+- Added `test/test_price_math_unit.py`, and unit tests of the two Market methods with made-up replies.
+
+## 22) Python 3.14 or later (December 2026)
+
+### `setup.py`
+- **Breaking:** the package requires Python 3.14 or later. `python_requires` replaces the version check, so pip refuses an older Python.
+
+### `.github/workflows/pythonpr.yml`
+- The tests run on Python 3.14.

@@ -13,9 +13,28 @@ from requests import Response, Session
 from steampy.confirmation import ConfirmationExecutor
 from steampy.exceptions import ApiException, TooManyRequests
 from steampy.models import DEFAULT_USER_AGENT, Currency, GameOptions, SteamUrl
+from steampy.price_math import Fee, PriceMath, WalletPriceValues
 from steampy.utils import login_required, request_with_retries
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_fee(data: dict, name: str) -> Fee:
+    raw = data.get(name)
+    fields = raw if isinstance(raw, dict) else {}
+    try:
+        rate = float(fields['fee_rate'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ApiException(f'{name} has no valid fee_rate: {exc!r}') from exc
+    try:
+        cap = int(str(fields.get('fee_cap', 0)))
+    except (TypeError, ValueError) as exc:
+        raise ApiException(f'{name} has no valid fee_cap: {exc!r}') from exc
+    if not 0 <= rate < 1:
+        raise ApiException(f'{name} fee_rate {rate} is outside 0 <= rate < 1')
+    if cap < 0:
+        raise ApiException(f'{name} fee_cap {cap} is below 0')
+    return Fee(rate, cap)
 
 
 class SteamMarket:
@@ -83,8 +102,42 @@ class SteamMarket:
         return orders
 
     @login_required
-    def get_my_billing_info(self) -> dict:
-        return self._query_market_action('QueryUserBillingInfo', [])
+    def get_my_wallet_price_values(self) -> WalletPriceValues:
+        data = self._query_market_action('QueryUserBillingInfo', [])
+        wallet = data.get('wallet_info')
+        if data.get('success') is not True or not isinstance(wallet, dict) or wallet.get('success') != 1:
+            raise ApiException("QueryUserBillingInfo reply isn't successful")
+        try:
+            values = WalletPriceValues(
+                currency=int(wallet['wallet_currency']),
+                market_minimum=int(wallet['wallet_market_minimum']),
+                price_step=int(wallet['wallet_currency_increment']),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ApiException(f'no valid wallet price value: {exc!r}') from exc
+        if values.market_minimum <= 0 or values.price_step <= 0:
+            raise ApiException(f"wallet price values aren't valid: {values}")
+        return values
+
+    @login_required
+    def get_price_math(self, game: GameOptions, wallet: WalletPriceValues) -> PriceMath:
+        url = f'{SteamUrl.COMMUNITY_URL}/market/ajaxfeestructure/'
+        response = self._request('GET', url, params={'appid': game.app_id})
+        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            raise TooManyRequests('get_price_math failed: too many requests')
+        if response.status_code != HTTPStatus.OK:
+            raise ApiException(f'HTTP {response.status_code}')
+        try:
+            data = response.json()
+        except ValueError:
+            raise ApiException('fee reply is not JSON') from None
+        if not isinstance(data, dict) or data.get('success') != 1:
+            raise ApiException("fee reply isn't successful")
+        return PriceMath(
+            wallet=wallet,
+            game_fee=_parse_fee(data, 'publisher_fee'),
+            steam_fee=_parse_fee(data, 'steam_fee'),
+        )
 
     @login_required
     def get_my_active_listings(self) -> list:

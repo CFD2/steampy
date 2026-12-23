@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from steampy.exceptions import ApiException, LoginRequired, TooManyRequests
 from steampy.market import SteamMarket
 from steampy.models import Currency, GameOptions
+from steampy.price_math import Fee, WalletPriceValues
 
 
 class DummyResponse:
@@ -20,6 +21,11 @@ class DummyResponse:
 
 
 MISSING = object()
+WALLET = WalletPriceValues(currency=20, market_minimum=1, price_step=1)
+
+
+def drop_missing(fields):
+    return {key: value for key, value in fields.items() if value is not MISSING}
 
 
 def make_order_row(buy_orderid='1001', recent_price=15, recent_price_currency=20, **order_overrides):
@@ -83,17 +89,35 @@ def make_query_reply(rows=None, **data):
     rows = [] if rows is None else rows
     reply = {'eResult': 1, 'cTotal': len(rows), 'rgItems': rows}
     reply.update(data)
-    for key, value in list(reply.items()):
-        if value is MISSING:
-            del reply[key]
-    return {'data': reply}
+    return {'data': drop_missing(reply)}
+
+
+def make_billing_reply(**wallet):
+    wallet_info = {
+        'success': 1,
+        'wallet_currency': 20,
+        'wallet_market_minimum': '1',
+        'wallet_currency_increment': '1',
+    }
+    wallet_info.update(wallet)
+    return {'data': {'success': True, 'wallet_info': drop_missing(wallet_info)}}
+
+
+def make_fee_reply(**changes):
+    reply = {
+        'success': 1,
+        'publisher_fee': {'fee_rate': '0.0700000001234', 'fee_cap': '0'},
+        'steam_fee': {'fee_rate': '0.0300000000000000056', 'fee_cap': '0'},
+    }
+    reply.update(changes)
+    return drop_missing(reply)
 
 
 MARKET_QUERY_METHODS = (
     'get_my_buy_orders',
     'get_my_active_listings',
     'get_my_pending_listings',
-    'get_my_billing_info',
+    'get_my_wallet_price_values',
 )
 
 
@@ -176,10 +200,10 @@ class TestSteamMarketUnit(TestCase):
             allow_redirects=False,
         )
 
-    def test_get_my_billing_info_makes_one_request_with_expected_url_and_params(self):
-        market = make_market(DummyResponse(json_data={'data': {}}))
+    def test_get_my_wallet_price_values_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data=make_billing_reply()))
 
-        market.get_my_billing_info()
+        market.get_my_wallet_price_values()
 
         market._request.assert_called_once_with(
             'GET',
@@ -189,19 +213,151 @@ class TestSteamMarketUnit(TestCase):
             allow_redirects=False,
         )
 
-    def test_get_my_billing_info_returns_data(self):
-        data = {
-            'success': True,
-            'wallet_info': {
-                'success': 1,
-                'wallet_currency': 20,
-                'wallet_market_minimum': '1',
-                'wallet_currency_increment': '1',
-            },
-        }
-        market = make_market(DummyResponse(json_data={'data': data}))
+    def test_get_my_wallet_price_values_returns_values(self):
+        reply = make_billing_reply(wallet_currency='20', wallet_market_minimum='3', wallet_currency_increment='5')
+        market = make_market(DummyResponse(json_data=reply))
 
-        self.assertEqual(market.get_my_billing_info(), data)
+        self.assertEqual(
+            market.get_my_wallet_price_values(),
+            WalletPriceValues(currency=20, market_minimum=3, price_step=5),
+        )
+
+    def test_get_my_wallet_price_values_raises_for_bad_reply(self):
+        outer_success_false = make_billing_reply()
+        outer_success_false['data']['success'] = False
+        cases = [
+            ("isn't successful", {'data': {'success': False}}),
+            ("isn't successful", {'data': {'success': True}}),
+            ("isn't successful", make_billing_reply(success=0)),
+            ("isn't successful", outer_success_false),
+            ('no valid wallet price value', make_billing_reply(wallet_currency=MISSING)),
+            ('no valid wallet price value', make_billing_reply(wallet_currency=None)),
+            ('no valid wallet price value', make_billing_reply(wallet_market_minimum=MISSING)),
+            ('no valid wallet price value', make_billing_reply(wallet_currency_increment=MISSING)),
+            ('no valid wallet price value', make_billing_reply(wallet_market_minimum='abc')),
+            ('no valid wallet price value', make_billing_reply(wallet_currency_increment='abc')),
+            ('no valid wallet price value', make_billing_reply(wallet_market_minimum=None)),
+            ("aren't valid", make_billing_reply(wallet_market_minimum='0')),
+            ("aren't valid", make_billing_reply(wallet_currency_increment='0')),
+            ("aren't valid", make_billing_reply(wallet_market_minimum='-1')),
+        ]
+        for message, reply in cases:
+            with self.subTest(f'{message}: {reply}'):
+                market = make_market(DummyResponse(json_data=reply))
+                with self.assertRaises(ApiException) as context:
+                    market.get_my_wallet_price_values()
+                self.assertIn(message, str(context.exception))
+
+    def test_get_price_math_makes_one_request_with_expected_url_and_params(self):
+        market = make_market(DummyResponse(json_data=make_fee_reply()))
+
+        market.get_price_math(GameOptions.CS, WALLET)
+
+        market._request.assert_called_once_with(
+            'GET',
+            'https://steamcommunity.com/market/ajaxfeestructure/',
+            params={'appid': 730},
+        )
+
+    def test_get_price_math_returns_fees(self):
+        market = make_market(DummyResponse(json_data=make_fee_reply()))
+
+        price_math = market.get_price_math(GameOptions.CS, WALLET)
+
+        self.assertIs(price_math.wallet, WALLET)
+        self.assertEqual(price_math.game_fee, Fee(0.0700000001234, 0))
+        self.assertEqual(price_math.steam_fee, Fee(0.0300000000000000056, 0))
+
+    def test_get_price_math_reads_fee_caps(self):
+        reply = make_fee_reply(
+            publisher_fee={'fee_rate': '0.0700000001234', 'fee_cap': '50'},
+            steam_fee={'fee_rate': '0.0300000000000000056', 'fee_cap': '20'},
+        )
+        market = make_market(DummyResponse(json_data=reply))
+
+        price_math = market.get_price_math(GameOptions.CS, WALLET)
+
+        self.assertEqual(price_math.game_fee.cap, 50)
+        self.assertEqual(price_math.steam_fee.cap, 20)
+
+    def test_get_price_math_raises_on_429(self):
+        market = make_market(DummyResponse(status_code=429))
+
+        with self.assertRaises(TooManyRequests):
+            market.get_price_math(GameOptions.CS, WALLET)
+
+    def test_get_price_math_raises_for_bad_reply(self):
+        cases = [
+            ('status 500', DummyResponse(status_code=500), 'HTTP 500'),
+            ('not JSON', DummyResponse(json_data=json.JSONDecodeError('bad', 'doc', 0)), 'not JSON'),
+            ('list body', DummyResponse(json_data=[]), "isn't successful"),
+            ('success 0', DummyResponse(json_data=make_fee_reply(success=0)), "isn't successful"),
+            (
+                'publisher_fee missing',
+                DummyResponse(json_data=make_fee_reply(publisher_fee=MISSING)),
+                'publisher_fee',
+            ),
+            (
+                'steam_fee missing',
+                DummyResponse(json_data=make_fee_reply(steam_fee=MISSING)),
+                'steam_fee',
+            ),
+            (
+                'publisher_fee not dict',
+                DummyResponse(json_data=make_fee_reply(publisher_fee='x')),
+                'publisher_fee',
+            ),
+            (
+                'fee_rate invalid',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': 'x'})),
+                'fee_rate',
+            ),
+            (
+                'fee_cap invalid',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': '0.10', 'fee_cap': 'x'})),
+                'fee_cap',
+            ),
+            (
+                'fee_cap not integer',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': '0.10', 'fee_cap': '12.5'})),
+                'fee_cap',
+            ),
+            (
+                'fee_rate too high',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': '1'})),
+                'fee_rate',
+            ),
+            (
+                'fee_rate negative',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': '-0.1'})),
+                'fee_rate',
+            ),
+            (
+                'fee_rate nan',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': 'nan'})),
+                'fee_rate',
+            ),
+            (
+                'fee_cap negative',
+                DummyResponse(json_data=make_fee_reply(publisher_fee={'fee_rate': '0.10', 'fee_cap': '-1'})),
+                'fee_cap',
+            ),
+        ]
+        for name, response, message in cases:
+            with self.subTest(name):
+                market = make_market(response)
+                with self.assertRaises(ApiException) as context:
+                    market.get_price_math(GameOptions.CS, WALLET)
+                self.assertIn(message, str(context.exception))
+
+    def test_get_price_math_requires_login(self):
+        market = SteamMarket(MagicMock())
+        market._request = MagicMock()
+
+        with self.assertRaises(LoginRequired):
+            market.get_price_math(GameOptions.CS, WALLET)
+
+        market._request.assert_not_called()
 
     def test_get_my_active_listings_makes_one_request_with_expected_url_and_params(self):
         market = make_market(DummyResponse(json_data=make_query_reply()))
@@ -438,10 +594,10 @@ class TestSteamMarketUnit(TestCase):
                     with self.assertRaises(ApiException):
                         getattr(market, method)()
         for name, response in invalid_action_replies():
-            with self.subTest(f'billing info: {name}'):
+            with self.subTest(f'wallet price values: {name}'):
                 market = make_market(response)
                 with self.assertRaises(ApiException):
-                    market.get_my_billing_info()
+                    market.get_my_wallet_price_values()
 
     def test_market_query_raises_logged_out_on_redirect(self):
         for method in MARKET_QUERY_METHODS:
