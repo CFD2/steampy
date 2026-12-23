@@ -305,3 +305,14 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added unit tests of `GameOptions`, `Asset.to_dict()`, the inventory URL, and the match of a sell listing confirmation.
+
+## 18) Unused endpoints and repeated code (December 2026)
+
+### `steampy/models.py`
+- **Breaking:** removed the unused `Endpoints` class.
+
+### `steampy/client.py`
+- `make_offer(...)` and `make_offer_with_url(...)` send the offer through one shared method. A reply that isn't JSON now names `make_offer` in the error for both.
+
+### Tests
+- Added a unit test of the request that each offer method sends.

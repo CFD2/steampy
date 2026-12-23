@@ -660,24 +660,30 @@ class SteamClient:
     def make_offer(
         self, items_from_me: List[Asset], items_from_them: List[Asset], partner_steam_id: str, message: str = ''
     ) -> dict:
-        offer = self._create_offer_dict(items_from_me, items_from_them)
-        url = f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/send'
+        referer = f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/?partner={steam_id_to_account_id(partner_steam_id)}'
+        return self._send_offer(items_from_me, items_from_them, partner_steam_id, message, referer, {})
+
+    def _send_offer(
+        self,
+        items_from_me: List[Asset],
+        items_from_them: List[Asset],
+        partner_steam_id: str,
+        message: str,
+        referer: str,
+        create_params: dict,
+    ) -> dict:
         params = {
             'sessionid': self._get_session_id(),
             'serverid': 1,
             'partner': partner_steam_id,
             'tradeoffermessage': message,
-            'json_tradeoffer': json.dumps(offer),
+            'json_tradeoffer': json.dumps(self._create_offer_dict(items_from_me, items_from_them)),
             'captcha': '',
-            'trade_offer_create_params': '{}',
+            'trade_offer_create_params': json.dumps(create_params),
         }
-        partner_account_id = steam_id_to_account_id(partner_steam_id)
-        headers = {
-            'Referer': f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/?partner={partner_account_id}',
-            'Origin': SteamUrl.COMMUNITY_URL,
-        }
+        headers = {'Referer': referer, 'Origin': SteamUrl.COMMUNITY_URL}
 
-        response = self._request('POST', url, data=params, headers=headers)
+        response = self._request('POST', f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/send', data=params, headers=headers)
         response_json = self._json_or_raise(response, 'make_offer')
         if response_json.get('needs_mobile_confirmation'):
             response_json.update(self._confirm_transaction(response_json['tradeofferid']))
@@ -733,30 +739,10 @@ class SteamClient:
         token = get_key_value_from_url(trade_offer_url, 'token', case_sensitive)
         partner_account_id = get_key_value_from_url(trade_offer_url, 'partner', case_sensitive)
         partner_steam_id = account_id_to_steam_id(partner_account_id)
-        offer = self._create_offer_dict(items_from_me, items_from_them)
-        url = f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/send'
-        trade_offer_create_params = {'trade_offer_access_token': token}
-        params = {
-            'sessionid': self._get_session_id(),
-            'serverid': 1,
-            'partner': partner_steam_id,
-            'tradeoffermessage': message,
-            'json_tradeoffer': json.dumps(offer),
-            'captcha': '',
-            'trade_offer_create_params': json.dumps(trade_offer_create_params),
-        }
-
-        headers = {
-            'Referer': f'{SteamUrl.COMMUNITY_URL}{urlparse.urlparse(trade_offer_url).path}',
-            'Origin': SteamUrl.COMMUNITY_URL,
-        }
-
-        response = self._request('POST', url, data=params, headers=headers)
-        response_json = self._json_or_raise(response, 'make_offer_with_url')
-        if response_json.get('needs_mobile_confirmation'):
-            response_json.update(self._confirm_transaction(response_json['tradeofferid']))
-
-        return response_json
+        referer = f'{SteamUrl.COMMUNITY_URL}{urlparse.urlparse(trade_offer_url).path}'
+        return self._send_offer(
+            items_from_me, items_from_them, partner_steam_id, message, referer, {'trade_offer_access_token': token}
+        )
 
     @staticmethod
     def _get_trade_offer_url(trade_offer_id: str) -> str:
