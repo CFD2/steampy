@@ -319,3 +319,15 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added a unit test of the request that each offer method sends.
+
+## 19) Public session and proxy errors without the password (December 2026)
+
+### `steampy/client.py`
+- Added the read-only property `SteamClient.session`, the `requests.Session` that sends the client's requests.
+
+### `steampy/utils.py`
+- The `ProxyConnectionError` of `ping_proxy(...)` names only the type of the last error, because the proxy config and the error text can show the proxy password. It has no chained exception. The entries in sections 4 and 9 on the chained exception and the proxy config in the message no longer apply.
+- `ping_proxy(...)` also raises `ProxyConnectionError` for a proxy address that makes `requests` raise `ValueError`, such as one with an unknown scheme.
+
+### Tests
+- Added unit tests that a client request goes through `session`, and that the `ping_proxy(...)` error doesn't show the proxy password.

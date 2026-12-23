@@ -176,6 +176,17 @@ steam_client.set_proxies(proxies)
 
 ```
 
+**session -> requests.Session**
+
+The session that sends the client's requests, with its cookies, headers, and proxies. Read-only: you can't replace it with another session.
+
+```python
+from steampy.client import SteamClient
+
+steam_client = SteamClient('MY_API_KEY')
+response = steam_client.session.get('https://steamcommunity.com/market/', timeout=20)
+```
+
 **def set_login_cookies(self, cookies: dict) -> None**
 
 Set login cookies, can be used instead of normal `login` method.
