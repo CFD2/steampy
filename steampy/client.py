@@ -684,7 +684,7 @@ class SteamClient:
         headers = {'Referer': referer, 'Origin': SteamUrl.COMMUNITY_URL}
 
         response = self._request('POST', f'{SteamUrl.COMMUNITY_URL}/tradeoffer/new/send', data=params, headers=headers)
-        response_json = self._json_or_raise(response, 'make_offer')
+        response_json = self._json_or_raise(response, 'send_offer')
         if response_json.get('needs_mobile_confirmation'):
             response_json.update(self._confirm_transaction(response_json['tradeofferid']))
 

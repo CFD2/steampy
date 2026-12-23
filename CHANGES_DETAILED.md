@@ -312,7 +312,10 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 - **Breaking:** removed the unused `Endpoints` class.
 
 ### `steampy/client.py`
-- `make_offer(...)` and `make_offer_with_url(...)` send the offer through one shared method. A reply that isn't JSON now names `make_offer` in the error for both.
+- `make_offer(...)` and `make_offer_with_url(...)` send the offer through one shared method. A reply that isn't JSON now names `send_offer` in the error for both.
+
+### `steampy/confirmation.py` and `steampy/utils.py`
+- `ConfirmationExecutor.CONF_URL` and `ping_proxy(...)` build their URLs from `SteamUrl.COMMUNITY_URL`. The URLs stay the same.
 
 ### Tests
 - Added a unit test of the request that each offer method sends.
