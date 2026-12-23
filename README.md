@@ -184,7 +184,7 @@ The session that sends the client's requests, with its cookies, headers, and pro
 from steampy.client import SteamClient
 
 steam_client = SteamClient('MY_API_KEY')
-response = steam_client.session.get('https://steamcommunity.com/market/')
+response = steam_client.session.get('https://steamcommunity.com/market/', timeout=20)
 ```
 
 **def set_login_cookies(self, cookies: dict) -> None**
