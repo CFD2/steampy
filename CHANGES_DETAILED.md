@@ -319,3 +319,11 @@ Steam's listings endpoint `/market/mylistings` has sent HTTP 404 since December 
 
 ### Tests
 - Added a unit test of the request that each offer method sends.
+
+## 19) Public session and proxy errors without the password (December 2026)
+
+### `steampy/client.py`
+- Added the read-only property `SteamClient.session`, the `requests.Session` that sends the client's requests.
+
+### Tests
+- Added a unit test that a client request goes through `session`.

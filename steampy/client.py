@@ -76,6 +76,10 @@ class SteamClient:
         if login_cookies:
             self.set_login_cookies(login_cookies)
 
+    @property
+    def session(self) -> requests.Session:
+        return self._session
+
     def _request(self, method: str, url: str, **kwargs) -> Response:
         kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
         last_exc = None

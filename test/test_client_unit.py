@@ -453,6 +453,16 @@ class TestSteamClientUnit(TestCase):
         self.assertIs(response, expected_response)
         self.assertEqual(client._session.request.call_count, 3)
 
+    def test_session_is_the_session_that_sends_requests(self):
+        client = SteamClient('api-key')
+        expected_response = DummyResponse()
+
+        with patch.object(client.session, 'request', return_value=expected_response) as mocked_request:
+            response = client._request('GET', 'https://example.com')
+
+        self.assertIs(response, expected_response)
+        mocked_request.assert_called_once()
+
     def test_clear_auth_cookies_removes_steam_auth_entries(self):
         client = SteamClient('api-key')
         client._session.cookies.set('sessionid', 'sid1', domain='steamcommunity.com', path='/')
