@@ -109,7 +109,7 @@ class SteamMarket:
             raise ApiException("QueryUserBillingInfo reply isn't successful")
         try:
             values = WalletPriceValues(
-                currency=wallet['wallet_currency'],
+                currency=int(wallet['wallet_currency']),
                 market_minimum=int(wallet['wallet_market_minimum']),
                 price_step=int(wallet['wallet_currency_increment']),
             )
