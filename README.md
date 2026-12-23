@@ -558,23 +558,29 @@ Each entry in `response['prices']` is a list, with first entry being date, secon
 
 **get_my_pending_listings() -> list**
 
-**get_my_billing_info() -> dict**
+**get_my_wallet_price_values() -> WalletPriceValues**
+
+**get_price_math(game: GameOptions, wallet: WalletPriceValues) -> PriceMath**
 
 Using `SteamClient.login` method is required before usage
 
 `get_my_buy_orders` returns the open buy orders. `get_my_active_listings` returns the listings that are for sale, and `get_my_pending_listings` returns the listings that wait for a mobile confirmation. Each buy order also gets the row's `recent_price` and `recent_price_currency`, and each listing also gets `recent_price`, `recent_price_currency`, and `market_low`, when Steam sends them. `recent_price` is the item's 24-hour median and `market_low` its lowest listing, both in cents. steampy doesn't check the values.
-`get_my_billing_info` returns the `data` object of Steam's `QueryUserBillingInfo` Market action as Steam sends it, `success` and `wallet_info` included, without checking its values.
+`get_my_wallet_price_values` returns the wallet's `currency` (Steam's currency number), `market_minimum`, and `price_step`. `get_price_math` reads the fees of one game and returns a `PriceMath` for that game and wallet. All amounts are in cents.
 
 Each method raises `ApiException` when the read fails or is incomplete, and `TooManyRequests` when Steam reports too many requests.
 
 ```python
 from steampy.client import SteamClient
+from steampy.models import GameOptions
 
 with SteamClient('MY_API_KEY', 'MY_USERNAME', 'MY_PASSWORD', shared_secret='MY_SHARED_SECRET') as client:
     for order in client.market.get_my_buy_orders():
         print(order['hash_name'], order['price'], order['quantity_remaining'])
     for listing in client.market.get_my_active_listings():
         print(listing['asset']['market_hash_name'], listing['price'])
+    wallet = client.market.get_my_wallet_price_values()
+    price_math = client.market.get_price_math(GameOptions.CS, wallet)
+    print(price_math.amount_received(1000))
 ```
 
 
@@ -744,38 +750,23 @@ Default timestamp is current time.
 Utils methods
 ======================
 
-**calculate_gross_price(price_net: Decimal, publisher_fee: Decimal, steam_fee: Decimal = Decimal('0.05')) -> Decimal:**
+**PriceMath(wallet: WalletPriceValues, game_fee: Fee, steam_fee: Fee)**
 
-Calculate the price including the publisher's fee and the Steam fee. Most publishers have a `10%` fee with a minimum 
-fee of `$0.01`. The Steam fee is currently `5%` (with a minimum fee of `$0.01`) and may be increased or decreased by 
-Steam in the future.
+Steam's Market price and fee math, from `steampy.price_math`. All amounts are in cents.
 
-Returns the amount that the buyer pays during a market transaction:
-
-```python
-from decimal import Decimal
-from steampy.utils import calculate_gross_price
-
-publisher_fee = Decimal('0.1')  # 10%
-
-calculate_gross_price(Decimal('100'), publisher_fee)     # returns Decimal('115')
-```
-
-**calculate_net_price(price_gross: Decimal, publisher_fee: Decimal, steam_fee: Decimal = Decimal('0.05')) -> Decimal:**
-
-Calculate the price without the publisher's fee and the Steam fee. Most publishers have a `10%` fee with a minimum fee 
-of `$0.01`. The Steam fee is currently `5%` (with a minimum fee of `$0.01`) and may be increased or decreased by Steam 
-in the future.
-
-Returns the amount that the seller receives after a market transaction:
+- `valid_price(cents)`: the nearest price that Steam accepts.
+- `buyer_price(received)`: what the buyer pays when the seller receives `received`.
+- `amount_received(buyer)`: the most that the seller receives when the buyer pays at most `buyer`, but at least the Market minimum.
+- `min_buyer_price`: the lowest price that a buyer can pay.
 
 ```python
-from decimal import Decimal
-from steampy.utils import calculate_net_price
+from steampy.price_math import Fee, PriceMath, WalletPriceValues
 
-publisher_fee = Decimal('0.1')  # 10%
+wallet = WalletPriceValues(currency=1, market_minimum=1, price_step=1)
+price_math = PriceMath(wallet, game_fee=Fee(rate=0.10, cap=0), steam_fee=Fee(rate=0.05, cap=0))
 
-calculate_net_price(Decimal('115'), publisher_fee)     # returns Decimal('100')
+price_math.buyer_price(10000)      # returns 11500
+price_math.amount_received(11500)  # returns 10000
 ```
 
 Test
