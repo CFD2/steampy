@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import requests
 from requests import Response
 from requests.cookies import create_cookie
-from requests.exceptions import RequestException
 
 from steampy.confirmation import ConfirmationExecutor
 from steampy.exceptions import ApiException, SevenDaysHoldException, TooManyRequests
@@ -26,6 +25,7 @@ from steampy.utils import (
     merge_items_with_descriptions_from_offer,
     merge_items_with_descriptions_from_offers,
     ping_proxy,
+    request_with_retries,
     steam_id_to_account_id,
     text_between,
     texts_between,
@@ -35,10 +35,7 @@ logger = logging.getLogger(__name__)
 
 
 class SteamClient:
-    REQUEST_TIMEOUT_SECONDS = 20
     MAX_JSON_RETRIES = 3
-    NETWORK_RETRIES = 3
-    RETRY_BACKOFF_SECONDS = 1
     STEAM_COOKIE_DOMAINS: Tuple[str, ...] = ('steamcommunity.com', 'store.steampowered.com')
     AUTH_COOKIE_NAMES: Tuple[str, ...] = ('sessionid', 'steamLoginSecure', 'steamRefresh_steam', 'steamCountry')
 
@@ -81,29 +78,7 @@ class SteamClient:
         return self._session
 
     def _request(self, method: str, url: str, **kwargs) -> Response:
-        kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
-        last_exc = None
-        for attempt in range(1, self.NETWORK_RETRIES + 1):
-            try:
-                return self._session.request(method=method.upper(), url=url, **kwargs)
-            except RequestException as exc:
-                last_exc = exc
-                if attempt == self.NETWORK_RETRIES:
-                    break
-                wait_seconds = self.RETRY_BACKOFF_SECONDS * attempt
-                logger.warning(
-                    'Network error for %s %s (attempt %s/%s): %s. Retrying in %ss',
-                    method.upper(),
-                    url,
-                    attempt,
-                    self.NETWORK_RETRIES,
-                    exc,
-                    wait_seconds,
-                )
-                time.sleep(wait_seconds)
-        raise ApiException(
-            f'HTTP request failed after {self.NETWORK_RETRIES} attempts: {method.upper()} {url}. {last_exc}'
-        ) from last_exc
+        return request_with_retries(self._session, method, url, **kwargs)
 
     @staticmethod
     def _json_or_raise(response: Response, context: str) -> dict:
@@ -163,8 +138,7 @@ class SteamClient:
         self.steam_guard = updated_guard
 
     def _print_login_step(self, message: str) -> None:
-        account_label = self.username or '<no-username>'
-        print(f'[steampy][client] {account_label} | {message}')
+        print(f'[steampy][client] {message}')
 
     def _clear_auth_cookies(self) -> None:
         auth_cookie_names = {'sessionid', 'steamLoginSecure', 'steamRefresh_steam', 'steamCountry', 'steamRememberLogin'}
@@ -280,7 +254,7 @@ class SteamClient:
                 self._steam_id = self._extract_steam_id_from_steam_login_secure(steam_login_secure_cookie.value)
             if not self._steam_id:
                 self._steam_id = self._fetch_steam_id_from_community_page()
-            self._print_login_step(f'Initialized steam_id={self._steam_id}')
+            self._print_login_step('Initialized steam_id')
         self._sync_steam_guard()
         self.was_login_executed = True
         self.market._set_login_executed(self.steam_guard, self._get_session_id())
@@ -289,9 +263,8 @@ class SteamClient:
         self._sync_access_token_from_cookies()
         if not self._access_token:
             logger.warning(
-                'steamLoginSecure/access token is missing after login for user=%s. '
-                'API-key mode will still work, webtoken mode may fail.',
-                self.username,
+                'steamLoginSecure/access token is missing after login. '
+                'API-key mode will still work, webtoken mode may fail.'
             )
             self._print_login_step('steamLoginSecure/access token missing; API-key mode remains available')
         else:
@@ -700,7 +673,7 @@ class SteamClient:
         data = self._json_or_raise(response, 'get_profile')
         players = data.get('response', {}).get('players', [])
         if not players:
-            raise ApiException(f'No profile found for steam_id={steam_id}')
+            raise ApiException('No profile found')
         return players[0]
 
     def get_friend_list(self, steam_id: str, relationship_filter: str = 'all') -> list:

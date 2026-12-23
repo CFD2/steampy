@@ -14,6 +14,7 @@ from steampy import guard
 from steampy.exceptions import ConfirmationExpected
 from steampy.login import InvalidCredentials
 from steampy.models import DEFAULT_USER_AGENT, GameOptions, SteamUrl
+from steampy.utils import request_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +50,6 @@ class Tag(enum.Enum):
 class ConfirmationExecutor:
     CONF_URL = f'{SteamUrl.COMMUNITY_URL}/mobileconf'
     ITEM_INFO_RE = re.compile(r"'confiteminfo', (?P<item_info>.+), UserYou")
-    REQUEST_TIMEOUT_SECONDS = 20
-    NETWORK_RETRIES = 3
-    RETRY_BACKOFF_SECONDS = 1
 
     def __init__(self, identity_secret: str, my_steam_id: str, session: requests.Session) -> None:
         self._my_steam_id = my_steam_id
@@ -59,28 +57,8 @@ class ConfirmationExecutor:
         self._session = session
         self._session.headers['User-Agent'] = DEFAULT_USER_AGENT
 
-    def _request(self, method: str, url: str, attempts: int = NETWORK_RETRIES, **kwargs) -> requests.Response:
-        kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
-        last_exc = None
-        for attempt in range(1, attempts + 1):
-            try:
-                return self._session.request(method=method.upper(), url=url, **kwargs)
-            except requests.RequestException as exc:
-                last_exc = exc
-                if attempt == attempts:
-                    break
-                wait_seconds = self.RETRY_BACKOFF_SECONDS * attempt
-                logger.warning(
-                    'Network error for %s %s (attempt %s/%s): %s. Retrying in %ss',
-                    method.upper(),
-                    url,
-                    attempt,
-                    attempts,
-                    exc,
-                    wait_seconds,
-                )
-                time.sleep(wait_seconds)
-        raise ConfirmationExpected(f'Network error while requesting confirmations: {last_exc}')
+    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
+        return request_with_retries(self._session, method, url, error_class=ConfirmationExpected, **kwargs)
 
     def send_trade_allow_request(self, trade_offer_id: str) -> dict:
         confirmations = self._get_confirmations()
@@ -132,7 +110,7 @@ class ConfirmationExecutor:
             raise last_error
         raise ConfirmationExpected('Unable to fetch mobile confirmations')
 
-    def _fetch_confirmations_page(self, tag: str, attempts: int = NETWORK_RETRIES) -> dict:
+    def _fetch_confirmations_page(self, tag: str, attempts: int = 3) -> dict:
         params = self._create_confirmation_params(tag)
         response = self._request('GET', f'{self.CONF_URL}/getlist', attempts=attempts, params=params)
         if 'Steam Guard Mobile Authenticator is providing incorrect Steam Guard codes.' in response.text:

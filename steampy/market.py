@@ -9,21 +9,16 @@ from http import HTTPStatus
 from typing import Union
 
 from requests import Response, Session
-from requests.exceptions import RequestException
 
 from steampy.confirmation import ConfirmationExecutor
 from steampy.exceptions import ApiException, TooManyRequests
 from steampy.models import DEFAULT_USER_AGENT, Currency, GameOptions, SteamUrl
-from steampy.utils import login_required
+from steampy.utils import login_required, request_with_retries
 
 logger = logging.getLogger(__name__)
 
 
 class SteamMarket:
-    REQUEST_TIMEOUT_SECONDS = 20
-    NETWORK_RETRIES = 3
-    RETRY_BACKOFF_SECONDS = 1
-
     def __init__(self, session: Session) -> None:
         self._session = session
         self._session.headers['User-Agent'] = DEFAULT_USER_AGENT
@@ -37,29 +32,7 @@ class SteamMarket:
         self.was_login_executed = True
 
     def _request(self, method: str, url: str, **kwargs) -> Response:
-        kwargs.setdefault('timeout', self.REQUEST_TIMEOUT_SECONDS)
-        last_exc = None
-        for attempt in range(1, self.NETWORK_RETRIES + 1):
-            try:
-                return self._session.request(method=method.upper(), url=url, **kwargs)
-            except RequestException as exc:
-                last_exc = exc
-                if attempt == self.NETWORK_RETRIES:
-                    break
-                wait_seconds = self.RETRY_BACKOFF_SECONDS * attempt
-                logger.warning(
-                    'Network error for %s %s (attempt %s/%s): %s. Retrying in %ss',
-                    method.upper(),
-                    url,
-                    attempt,
-                    self.NETWORK_RETRIES,
-                    exc,
-                    wait_seconds,
-                )
-                time.sleep(wait_seconds)
-        raise ApiException(
-            f'HTTP request failed after {self.NETWORK_RETRIES} attempts: {method.upper()} {url}. {last_exc}'
-        ) from last_exc
+        return request_with_retries(self._session, method, url, **kwargs)
 
     @staticmethod
     def _json_or_raise(response: Response, context: str) -> dict:
