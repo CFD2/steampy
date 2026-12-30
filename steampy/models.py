@@ -105,4 +105,4 @@ class SteamUrl:
     LOGIN_URL = 'https://login.steampowered.com'
 
 
-DEFAULT_USER_AGENT = 'Steam/3.9.7 (iPhone; iOS 18.5; Scale/3.00)'
+DEFAULT_USER_AGENT = 'Steam/3.10.14 (iPhone; iOS 27.3.1; Scale/3.00)'
